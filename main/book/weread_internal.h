@@ -25,6 +25,7 @@
 /* App 通道客户端（weread_app.c）。所有 i.weread.qq.com 的取数与鉴权都从这里出。
  * App-channel client (weread_app.c): every i.weread.qq.com fetch and auth step lives here. */
 bool wr_app_headers(void *http, bool post);
+bool wr_app_headers_min(void *http, bool post);
 bool wr_app_login(char *qr, size_t cap);
 bool wr_app_renew(void);
 bool wr_app_logged_in(void);

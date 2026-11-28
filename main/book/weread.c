@@ -863,10 +863,17 @@ static char *http_request_reusable(wr_http_context_t *request, const char *url, 
      * The App channel authenticates by headers only — no Cookie, Referer or Origin. */
     (void)referer; (void)carry_cookie;
     esp_http_client_set_header(http, "Accept-Encoding", "identity");
-    if (service) wr_app_headers(http, body != NULL);
+    /* 归档 §1.2：扫码三支只带 UA；/login 只带 accessToken/vid（"-"）+ UA；其余才带全套指纹。
+     * Archive §1.2: the three QR calls carry the UA only, /login carries token/vid ("-") + UA,
+     * everything else carries the full fingerprint set. */
+    if (service && !strncmp(url, "/wxticket", 9))
+        esp_http_client_set_header(http, "User-Agent", WR_UA);
+    else if (service && !strncmp(url, "/login", 6))
+        wr_app_headers_min(http, body != NULL);
+    else if (service) wr_app_headers(http, body != NULL);
     else esp_http_client_set_header(http, "User-Agent", WR_UA);
     int body_size = body ? (int)strlen(body) : 0;
-    if (body) esp_http_client_set_header(http, "Content-Type", "application/json;charset=UTF-8");
+    if (body) esp_http_client_set_header(http, "Content-Type", "application/json; charset=UTF-8");
     /* body 为空时这一步只是清掉上一轮 POST 残留的 post_data/post_len；它内部会顺手删除
      * Content-Type，头不存在就返回 ESP_ERR_NOT_FOUND。状态在返回错误前已经清好，因此
      * 只有真正带 body 时才把失败当致命错误——否则每个 GET 都会在"准备请求"处失败。
@@ -1216,11 +1223,15 @@ static char *http_request_stream(const char *url, const char *body, const char *
      * The streaming path uses the same App headers; image hosts only need the UA. */
     (void)referer; (void)chunk;
     esp_http_client_set_header(http, "Accept-Encoding", "identity");
-    if (service) wr_app_headers(http, body != NULL);
+    if (service && !strncmp(url, "/wxticket", 9))
+        esp_http_client_set_header(http, "User-Agent", WR_UA);
+    else if (service && !strncmp(url, "/login", 6))
+        wr_app_headers_min(http, body != NULL);
+    else if (service) wr_app_headers(http, body != NULL);
     else esp_http_client_set_header(http, "User-Agent", WR_UA);
     if (body) {
         esp_http_client_set_method(http, HTTP_METHOD_POST);
-        esp_http_client_set_header(http, "Content-Type", "application/json;charset=UTF-8");
+        esp_http_client_set_header(http, "Content-Type", "application/json; charset=UTF-8");
     }
     char *data = NULL;
     size_t used = 0, capacity = 0;
@@ -1561,7 +1572,7 @@ static char *http_request(const char *url, const char *body, const char *referer
     const bool complete = !chunk && !post_started && !external &&
         xTaskGetCurrentTaskHandle() == s_worker &&
         !s_stream_deadline_us &&
-        (!checking_session_http() || !strncmp(url, "/book/shelf/sync", 17));
+        (!checking_session_http() || !strncmp(url, "/shelf/sync", 11));
     if (complete) {
         wr_http_context_t *request = heap_caps_calloc(1, sizeof(*request), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (request) {
@@ -2086,7 +2097,7 @@ static bool sync_shelf(void) {
      * storage with a generous firmware-wide ceiling. */
     cJSON *json = NULL;
     for (unsigned attempt = 0; attempt < 2 && !wr_cancelled(); ++attempt) {
-        json = wr_json_limit("/book/shelf/sync?synckey=0&teenmode=0", NULL, 16u * 1024u * 1024u);
+        json = wr_json_limit("/shelf/sync?synckey=0&teenmode=0", NULL, 16u * 1024u * 1024u);
         if (json || !s_http_open_failed || attempt != 0 || wr_cancelled()) break;
         ESP_LOGW("WEREAD", "shelf sync connect failed before HTTP response; retrying once");
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -2124,7 +2135,27 @@ static bool sync_shelf(void) {
         }
         (void)wr_value(cJSON_GetObjectItemCaseSensitive(entry, "title"), record->title, sizeof(record->title));
         (void)wr_value(cJSON_GetObjectItemCaseSensitive(entry, "author"), record->author, sizeof(record->author));
-        if (!wr_value(cJSON_GetObjectItemCaseSensitive(entry, "cover"), record->cover, sizeof(record->cover))) record->cover[0] = 0;
+        /* 封面字段在不同版本里叫 cover / bookCover / image，三个都试。 */
+        /* The cover key varies by version: cover, bookCover or image. */
+        if (!wr_value(cJSON_GetObjectItemCaseSensitive(entry, "cover"), record->cover, sizeof(record->cover)) &&
+            !wr_value(cJSON_GetObjectItemCaseSensitive(entry, "bookCover"), record->cover, sizeof(record->cover)) &&
+            !wr_value(cJSON_GetObjectItemCaseSensitive(entry, "image"), record->cover, sizeof(record->cover)))
+            record->cover[0] = 0;
+        /* 归档 §5.3 的版本兜底顺序：目录 synckey → 书架 version → /book/info。书架这里只补空缺。
+         * Version fallback order: TOC synckey, then shelf version, then /book/info. Only fill a gap. */
+        {
+            uint32_t known = 0;
+            char known_format[16] = {0};
+            if (!wr_app_meta_get(record->id, &known, known_format, sizeof(known_format)) || !known) {
+                char version_text[24] = {0}, shelf_format[16] = {0};
+                if (wr_value(cJSON_GetObjectItemCaseSensitive(entry, "version"), version_text, sizeof(version_text))) {
+                    char *end;
+                    unsigned long version = strtoul(version_text, &end, 10);
+                    (void)wr_value(cJSON_GetObjectItemCaseSensitive(entry, "format"), shelf_format, sizeof(shelf_format));
+                    if (!*end && version) (void)wr_app_meta_set(record->id, (uint32_t)version, shelf_format);
+                }
+            }
+        }
         const cJSON *date = cJSON_GetObjectItemCaseSensitive(entry, "readUpdateTime");
         record->updated = cJSON_IsNumber(date) && date->valuedouble >= 0 && date->valuedouble <= UINT32_MAX ? (uint32_t)date->valuedouble : 0;
         ++header.count;
@@ -2180,7 +2211,7 @@ static bool check_session(void) {
     if (!strcmp(full_only_owner, s_http_account.owner)) goto full_shelf;
     /* App 的 shelf/sync 不吃 userVid，只用 synckey；会话归属由 accessToken 决定。
      * The App shelf/sync takes synckey only; the session identity is the accessToken. */
-    response = wr_json("/book/shelf/sync?synckey=0&teenmode=0", NULL);
+    response = wr_json("/shelf/sync?synckey=0&teenmode=0", NULL);
     if (!response) {
         if (s_expired || wr_cancelled()) return false;
         if (!s_http_open_failed) goto full_shelf;
@@ -2201,7 +2232,7 @@ static bool check_session(void) {
     if (s_expired || wr_cancelled()) return false;
     ESP_LOGW("WEREAD", "session check light response incompatible; falling back to full shelf");
 full_shelf:
-    response = wr_json("/book/shelf/sync?synckey=0&teenmode=0", NULL);
+    response = wr_json("/shelf/sync?synckey=0&teenmode=0", NULL);
     if (!response) return false;
     const cJSON *books = cJSON_GetObjectItemCaseSensitive(response, "books");
     if (!cJSON_IsArray(books)) {

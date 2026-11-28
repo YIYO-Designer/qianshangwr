@@ -157,3 +157,57 @@ GET /book/chapterdownload?bookId=&bookType=epub|txt&bookVersion=
 2. `guest_token` 只在登录后从 `/feature?synckey=0` 抓取；拿不到就保持空串参与签名（与参考实现一致）。
 3. EPUB 相对插图：本轮只切接口，不从章节 zip 里抽图；正文里的绝对 http(s) 插图仍走 CDN 直连。
    相对插图会缺失，这是已知缺口，不是"静默成功"。
+
+## 7. 对齐审计（2026-11-28 逐条对归档复核）
+
+### 7.1 算法：完全一致（有对照测试）
+
+| 归档要求 | 代码 | 结论 |
+| --- | --- | --- |
+| 256 字节替换表（Base64 解码后 256 字节） | `weread_sign.c` 内嵌表，`tools/weread_sign_host_test.py` 用归档 Base64 解码后驱动参考实现 | 一致 |
+| 每元素逐字节查表，盐 `5a6f1` 不做替换 | 同左 | 一致 |
+| 按替换后字节无符号字典序排序，前缀短者前 | `item_compare` 用 `memcmp` + 长度比较 | 一致 |
+| 无分隔符拼接 | 同左 | 一致 |
+| 第一轮 XOR→`%11`→左移字节→SHA-256 | `mix_pass` | 一致 |
+| **第二轮输入是第一轮的 32 字节摘要** | `mix_pass(digest, 32)` | 与归档**参考代码**一致；与归档正文“hex1 的 ASCII 字节”这句矛盾，以可执行代码为准 |
+| 输出 64 位小写 hex | `hex_lower` | 一致 |
+
+`/login` 首包签名是另一套：`sha256(毫秒时间戳 + deviceId + random)`，代码 `wr_app_login()` 按此实现，未走 GenSignature。
+续期签名 `GenSignature([guest_token, deviceId, ts毫秒, random, refreshToken])`，代码元素与顺序一致（GenSignature 内部会排序，顺序本身不影响）。
+
+### 7.2 请求：发现并修掉的 6 处偏差
+
+1. **书架端点写错**：原实现用 `/book/shelf/sync`，归档 §4.1 是 `GET /shelf/sync?synckey=0&teenmode=0`。已全部改正（含 `check_session` 与复用通路的前缀判断）。
+2. **`/login` 的 `trackId` 写成 deviceId**：归档 §3.4 要求 uuid。已改为每次新生成 32 位 hex，扫码登录传本次 uuid，续期新生成。
+3. **登录/续期没有送 `-`**：归档要求这两支的 `accessToken`、`vid` 头都是 `-`。新增 `s_blank_auth`，在这两次请求期间强制送 `-`，其余请求仍送真实值。
+4. **`/wxticket` 多带了 token/vid**：归档 §1.2 规定扫码三支只带 UA。已单独分支，只设 `User-Agent`。
+5. **`Content-Type` 少了空格**：`application/json;charset=UTF-8` → `application/json; charset=UTF-8`（归档逐字要求）。
+6. **章节版本不自愈**：归档 §5.3 要求 `499`/`-2063` 换版本重发、`402`+`-2223` 按试读处理。`wr_app_chapter()` 现在会识别 JSON 错误体：付费直接报“付费章节，仅可试读”，版本不符则 `/book/info` 刷新 `bookVersion` 后重试一次；不再把错误 JSON 丢给 zip/tar 解析。
+
+另外补了两处归档字段兜底：书架封面 `cover` / `bookCover` / `image` 三选一；`books[].version` 在目录版本缺失时写进书籍 meta（归档 §5.3 的兜底顺序 目录 synckey → 书架 version → `/book/info`）。
+
+### 7.3 逐接口核对结果
+
+| 接口 | 方法/参数 | 结论 |
+| --- | --- | --- |
+| `/wxticket?nonceStr=weread` | GET，仅 UA | 一致 |
+| `open.weixin…/qrconnect` | GET，appid/noncestr/timestamp/scope/signature/scheme_data=(null) | 一致 |
+| `long.open.weixin…/l/qrconnect` | GET，uuid/last/f=json，2s×120，405/403/404 语义 | 一致 |
+| `POST /login` | 12 字段齐全，毫秒时间戳，签名两套 | 一致（trackId 已修） |
+| `GET /shelf/sync` | synckey=0&teenmode=0 | 一致（端点已修） |
+| `POST /book/chapterInfos` | body `bookIds/synckeys/teenmode`，`data[0].synckey`→bookVersion | 一致 |
+| `GET /book/info` | bookId | 一致 |
+| `GET /book/getprogress` | bookId；解析 chapterUid/chapterOffset/progress | 一致 |
+| `GET /book/chapterdownload` | 10 个参数全给，`pfkey=pfkey`、`screenSize=16x9`、`zoneId=1`、`synckey=bookVersion` | 一致 |
+| `POST /book/read` | 字段逐项对齐；payload 下划线顺序与小时三元组；`succ==1 || synckey>0` | 一致（`summary` 见 7.4） |
+| `/feature?synckey=0` | `feature.guest_token` 缓存 NVS | 一致 |
+
+### 7.4 仍与归档有出入、但已明确记录的 7 点
+
+1. **二维码图片格式**：归档写 PNG，实测是 470×470 JPEG；固件不解图，直接把解码出的 `https://open.weixin.qq.com/connect/confirm?uuid=…` 画成文本二维码。属于“照实测、不照文档”。
+2. **`summary` 字段**：归档要求正文前 200 字，缺失可能被丢弃。上报路径当前没有正文缓冲，先送空串；这是已知会导致部分上报被服务端忽略的缺口。
+3. **`chapterOffset` 单位**：归档按字符，固件沿用本地 HTML 字节偏移映射，长章有偏差风险。
+4. **章节包加密**：归档说 EPUB 包含 `encryptKey`，没给解密步骤；现在若解出非 HTML 只告警 + 报失败，不猜。
+5. **相对插图**：App 包内相对图未抽，绝对 URL 插图照旧直连 CDN。
+6. **连接与超时**：归档要求每个请求 `Connection: close`、25s；固件仍复用 keep-alive、超时按场景取值。功能上不影响签名。
+7. **续期单飞**：归档要求互斥、并发只允许一个线程打 `/login`；当前依赖 worker 串行，未加独立互斥。

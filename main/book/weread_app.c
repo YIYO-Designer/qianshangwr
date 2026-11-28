@@ -47,6 +47,10 @@ typedef struct {
 
 static wr_app_t s_app;
 static bool s_app_loaded;
+/* 登录与续期这两支请求，归档要求 accessToken/vid 都送 "-"；用标志临时压住已存会话。
+ * Login and renewal must send "-" for both headers; this flag blanks the stored session
+ * for the duration of those two calls only. */
+static volatile bool s_blank_auth;
 static StaticSemaphore_t s_app_mutex_storage;
 static SemaphoreHandle_t s_app_mutex;
 
@@ -154,13 +158,29 @@ bool wr_app_logged_in(void) {
  * 未登录或登录/续期请求本身传 "-"，与 App 行为一致。
  * Header casing is part of the protocol; login and renewal themselves send "-".
  */
+bool wr_app_headers_min(void *handle, bool post) {
+    app_load();
+    esp_http_client_handle_t http = handle;
+    if (!http) return false;
+    app_lock();
+    const char *token = (!s_blank_auth && s_app.access[0]) ? s_app.access : "-";
+    const char *vid = (!s_blank_auth && s_app.vid[0]) ? s_app.vid : "-";
+    esp_http_client_set_header(http, "accessToken", token);
+    esp_http_client_set_header(http, "vid", vid);
+    app_unlock();
+    esp_http_client_set_header(http, "User-Agent", WR_UA);
+    esp_http_client_set_header(http, "Accept-Encoding", "identity");
+    if (post) esp_http_client_set_header(http, "Content-Type", "application/json; charset=UTF-8");
+    return true;
+}
+
 bool wr_app_headers(void *handle, bool post) {
     app_load();
     esp_http_client_handle_t http = handle;
     if (!http) return false;
     app_lock();
-    const char *token = s_app.access[0] ? s_app.access : "-";
-    const char *vid = s_app.vid[0] ? s_app.vid : "-";
+    const char *token = (!s_blank_auth && s_app.access[0]) ? s_app.access : "-";
+    const char *vid = (!s_blank_auth && s_app.vid[0]) ? s_app.vid : "-";
     esp_http_client_set_header(http, "accessToken", token);
     esp_http_client_set_header(http, "vid", vid);
     app_unlock();
@@ -259,15 +279,24 @@ static bool app_guest_refresh(void) {
 }
 
 /* /login 的公共 body；code 是 wx_code 或 refreshToken。 */
-static bool app_login_body(const char *code, const char *signature,
+static void app_track_id(char out[33]) {
+    /* trackId 只是服务端当字符串看，但归档写的是 uuid：用 32 位 hex，每次新生成。
+     * trackId is only a string to the server, but the archive names a uuid: 32 hex, fresh each time. */
+    for (unsigned i = 0; i < 32; ++i) out[i] = "0123456789abcdef"[esp_random() & 15];
+    out[32] = 0;
+}
+
+static bool app_login_body(const char *code, const char *signature, const char *track,
                            unsigned random, unsigned long long timestamp, char *out, size_t cap) {
+    char fresh[33];
+    if (!track || !track[0]) { app_track_id(fresh); track = fresh; }
     app_lock();
     snprintf(out, cap,
              "{\"refCgi\":\"\",\"installId\":\"%s\",\"inBackground\":0,\"trackId\":\"%s\","
              "\"timestamp\":%llu,\"isFromQrcode\":0,\"deviceId\":\"%s\",\"deviceType\":2,"
              "\"code\":\"%s\",\"deviceName\":\"Android\",\"signature\":\"%s\",\"wxToken\":1,"
              "\"isAutoLogout\":0,\"appFirstInstall\":0,\"random\":%u}",
-             s_app.install, s_app.device, timestamp, s_app.device, code, signature, random);
+             s_app.install, track, timestamp, s_app.device, code, signature, random);
     app_unlock();
     return true;
 }
@@ -377,8 +406,10 @@ bool wr_app_login(char *qr, size_t cap) {
     char text[96], first_sig[65], login_body[1400];
     snprintf(text, sizeof(text), "%llu%s%u", timestamp, s_app.device, random);
     if (!wr_sha256_hex(text, first_sig)) { wr_error_set("登录失败：签名计算失败"); return false; }
-    app_login_body(code, first_sig, random, timestamp, login_body, sizeof(login_body));
+    app_login_body(code, first_sig, uuid, random, timestamp, login_body, sizeof(login_body));
+    s_blank_auth = true;
     body = wr_http("/login", login_body, NULL, 32768, NULL);
+    s_blank_auth = false;
     if (!body) { wr_error_set("登录失败：换取登录态失败"); return false; }
     root = cJSON_ParseWithOpts(body, NULL, true);
     free(body);
@@ -406,8 +437,10 @@ bool wr_app_renew(void) {
     snprintf(stamp_text, sizeof(stamp_text), "%llu", timestamp);
     const char *elements[5] = {s_app.guest, s_app.device, stamp_text, random_text, s_app.refresh};
     if (!wr_gen_signature(elements, 5, signature)) return false;
-    app_login_body(s_app.refresh, signature, random, timestamp, body, sizeof(body));
+    app_login_body(s_app.refresh, signature, NULL, random, timestamp, body, sizeof(body));
+    s_blank_auth = true;
     char *response = wr_http("/login", body, NULL, 32768, NULL);
+    s_blank_auth = false;
     if (!response) return false;
     cJSON *root = cJSON_ParseWithOpts(response, NULL, true);
     free(response);
@@ -632,6 +665,12 @@ static char *extract_tar(const char *path, const char *uid, bool *plain, size_t 
     return data;
 }
 
+/*
+ * 正文下载。归档 §5 的三种自愈路径都落在这里：499 / -2063 换版本重发一次，402 + -2223 按试读
+ * 报错而不是把 JSON 当 zip 解；200 但 body 不是包（常见于版本不符）也归到同一档。
+ * Every self-heal from archive §5 lives here: 499/-2063 refetches the version once, 402 + -2223
+ * surfaces as "paid chapter, preview only" instead of parsing JSON as a zip.
+ */
 char *wr_app_chapter(const char *book, const char *chapter_id, const char *workspace,
                      bool *plain, size_t *length, int64_t deadline_us) {
     if (!book || !chapter_id || !chapter_id[0] || !workspace) return NULL;
@@ -642,43 +681,70 @@ char *wr_app_chapter(const char *book, const char *chapter_id, const char *works
             wr_error_set("缓存失败：无法确定书籍版本");
         return NULL;
     }
-    const char *type = !strcasecmp(format, "txt") ? "txt" : "epub";
-    char url[640], package[WR_PATH];
-    snprintf(url, sizeof(url),
-             "/book/chapterdownload?bookId=%s&bookType=%s&bookVersion=%u&chapters=%s"
-             "&modernVersion=%s&pf=%s&pfkey=pfkey&release=1&screenSize=16x9&synckey=%u&zoneId=1",
-             book, type, version, chapter_id, WR_READER_API, WR_PF, version);
+    char package[WR_PATH];
     if (snprintf(package, sizeof(package), "%s/chapter.pkg", workspace) >= (int)sizeof(package)) return NULL;
-    size_t bytes = 0;
-    if (deadline_us) {
-        const int64_t ms = (deadline_us - esp_timer_get_time()) / 1000;
-        if (ms <= 0) return NULL;
-        wr_http_budget((unsigned)ms, false);
-    }
-    if (!wr_http_chapter_file(url, NULL, NULL, package, APP_PKG_MAX, &bytes) || !bytes) {
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        const char *type = !strcasecmp(format, "txt") ? "txt" : "epub";
+        char url[640];
+        snprintf(url, sizeof(url),
+                 "/book/chapterdownload?bookId=%s&bookType=%s&bookVersion=%u&chapters=%s"
+                 "&modernVersion=%s&pf=%s&pfkey=pfkey&release=1&screenSize=16x9&synckey=%u&zoneId=1",
+                 book, type, version, chapter_id, WR_READER_API, WR_PF, version);
+        size_t bytes = 0;
+        if (deadline_us) {
+            const int64_t ms = (deadline_us - esp_timer_get_time()) / 1000;
+            if (ms <= 0) return NULL;
+            wr_http_budget((unsigned)ms, false);
+        }
+        if (!wr_http_chapter_file(url, NULL, NULL, package, APP_PKG_MAX, &bytes) || !bytes) {
+            unlink(package);
+            if (!wr_error_message()[0]) wr_error_set("缓存失败：本章内容未能取回");
+            return NULL;
+        }
+        FILE *probe = fopen(package, "rb");
+        unsigned char magic[16] = {0};
+        size_t sample = probe ? fread(magic, 1, sizeof(magic), probe) : 0;
+        if (probe) fclose(probe);
+        const bool json = sample && magic[0] == '{';
+        if (json) {
+            /* 错误体（版本不符/付费）不是章节包：读出错误码，别交给 zip/tar 解析。 */
+            FILE *error_file = fopen(package, "rb");
+            char error_text[512] = {0};
+            if (error_file) {
+                (void)fread(error_text, 1, sizeof(error_text) - 1, error_file);
+                fclose(error_file);
+            }
+            unlink(package);
+            const bool paid = strstr(error_text, "-2223") || strstr(error_text, "NeedPay");
+            const bool stale = strstr(error_text, "-2063") || strstr(error_text, "499");
+            if (paid) { wr_error_set("付费章节，仅可试读"); return NULL; }
+            if (stale && attempt == 0) {
+                char ignored[16] = {0};
+                if (wr_app_book_info(book, &version, ignored, sizeof(ignored))) {
+                    ESP_LOGW(APP_TAG, "chapterdownload version stale, retry with %u", version);
+                    continue;
+                }
+            }
+            wr_error_set("缓存失败：正文接口拒绝（版本不符）");
+            return NULL;
+        }
+        char *content = NULL;
+        *plain = !strcasecmp(type, "txt");
+        if (sample >= 4 && !memcmp(magic, "PK\003\004", 4)) {
+            content = extract_zip(package, chapter_id, plain, length);
+        } else {
+            content = extract_tar(package, chapter_id, plain, length);
+        }
         unlink(package);
-        if (!wr_error_message()[0]) wr_error_set("缓存失败：本章内容未能取回");
-        return NULL;
+        if (content && *length < 4) { free(content); content = NULL; wr_error_set("缓存失败：本章正文为空"); }
+        if (content && !*plain && content[0] != '<' && content[0] != '\xef') {
+            /* 若拿到的是密文，这里就是第一个能看见的地方：不要静默当正文渲染。 */
+            ESP_LOGW(APP_TAG, "chapter body is not HTML head=%02x%02x%02x", (unsigned char)content[0],
+                     (unsigned char)content[1], (unsigned char)content[2]);
+        }
+        return content;
     }
-    FILE *probe = fopen(package, "rb");
-    unsigned char magic[8] = {0};
-    size_t sample = probe ? fread(magic, 1, sizeof(magic), probe) : 0;
-    if (probe) fclose(probe);
-    char *content = NULL;
-    *plain = !strcasecmp(type, "txt");
-    if (sample >= 4 && !memcmp(magic, "PK\003\004", 4)) {
-        content = extract_zip(package, chapter_id, plain, length);
-    } else {
-        content = extract_tar(package, chapter_id, plain, length);
-    }
-    unlink(package);
-    if (content && *length < 4) { free(content); content = NULL; wr_error_set("缓存失败：本章正文为空"); }
-    if (content && !*plain && content[0] != '<' && content[0] != '\xef') {
-        /* 若拿到的是密文，这里就是第一个能看见的地方：不要静默当正文渲染。 */
-        ESP_LOGW(APP_TAG, "chapter body is not HTML head=%02x%02x%02x", (unsigned char)content[0],
-                 (unsigned char)content[1], (unsigned char)content[2]);
-    }
-    return content;
+    return NULL;
 }
 
 /* ---------------------------------------------------------------- 上报 */
