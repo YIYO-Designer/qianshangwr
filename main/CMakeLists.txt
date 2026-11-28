@@ -117,6 +117,8 @@ kiiko_board_sources(kiiko_selected_sources "${CMAKE_CURRENT_LIST_DIR}" "app_main
         "apps/usb_storage.c"
         "book/book_store.c"
         "book/weread.c"
+        "book/weread_app.c"
+        "book/weread_sign.c"
         "book/weread_protocol.c"
         "book/weread_epub.c"
         "book/weread_cache.c"
@@ -403,9 +405,9 @@ endif()
 if(NOT KIIKO_BOARD_METALIO47)
     target_sources(${COMPONENT_LIB} PRIVATE
         app/network_state.c apps/app_weread.c
-        book/weread.c book/weread_cache.c book/weread_epub.c book/weread_protocol.c
+        book/weread.c book/weread_app.c book/weread_sign.c book/weread_cache.c book/weread_epub.c book/weread_protocol.c
         book/json_sax/StreamingJsonParser.cpp)
-    set_source_files_properties(apps/app_weread.c book/weread.c book/weread_cache.c
+    set_source_files_properties(apps/app_weread.c book/weread.c book/weread_app.c book/weread_sign.c book/weread_cache.c
         book/weread_epub.c book/weread_protocol.c book/json_sax/StreamingJsonParser.cpp
         PROPERTIES COMPILE_OPTIONS "-Os")
     # Keep recovery and storage compatible with the existing 4 MiB application slots.

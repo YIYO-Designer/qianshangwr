@@ -1591,9 +1591,24 @@ static wr_chapter_t *get_chapters(const wr_book_t *book, unsigned *count) {
         ESP_LOGI("WEREAD", "chapter list disk hit book=%s chapters=%u", book->id, *count);
         goto remember;
     }
-    snprintf(query, sizeof(query), "{\"bookIds\":[\"%s\"]}", book->id);
-    cJSON *toc = wr_json("/web/book/chapterInfos", query);
+    /* App 目录请求要带 synckeys/teenmode；应答里的 data[0].synckey 就是 bookVersion，
+     * 后续 chapterdownload 少了它必回 499/-2063。
+     * App TOC requires synckeys/teenmode; data[0].synckey is the bookVersion that
+     * chapterdownload rejects (499/-2063) without. */
+    snprintf(query, sizeof(query), "{\"bookIds\":[\"%s\"],\"synckeys\":[0],\"teenmode\":0}", book->id);
+    cJSON *toc = wr_json("/book/chapterInfos", query);
     if (!toc) return NULL;
+    {
+        const cJSON *data = cJSON_GetObjectItemCaseSensitive(toc, "data");
+        const cJSON *item = cJSON_GetArrayItem(data, 0);
+        char version_text[24] = {0}, format[16] = {0};
+        if (wr_value(cJSON_GetObjectItemCaseSensitive(item, "synckey"), version_text, sizeof(version_text))) {
+            char *end;
+            unsigned long version = strtoul(version_text, &end, 10);
+            (void)wr_value(cJSON_GetObjectItemCaseSensitive(item, "format"), format, sizeof(format));
+            if (!*end && version) (void)wr_app_meta_set(book->id, (uint32_t)version, format);
+        }
+    }
     const cJSON *chapters = chapter_array(toc, book->id, 0);
     int n = cJSON_GetArraySize(chapters);
     *count = 0;

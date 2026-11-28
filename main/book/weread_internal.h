@@ -3,7 +3,18 @@
 #include "weread.h"
 #include "cJSON.h"
 
-#define WR_HOST "https://weread.qq.com"
+#define WR_HOST "https://i.weread.qq.com"
+/* App 通道指纹：UA 与 appver 必须同源，缺任一项都会被 i.weread.qq.com 判签名/参数失败。
+ * App-channel fingerprint: the UA and appver must come from the same build; i.weread.qq.com
+ * rejects the request as a signature/parameter failure when either is missing. */
+#define WR_UA "WeRead/10.2.2 WRBrand/honor Dalvik/2.1.0 (Linux; U; Android 16; AAK-AN00 Build/HONORAAK-AN00)"
+#define WR_APPVER "10.2.2.10167650"
+#define WR_BASEAPI "36"
+#define WR_OSVER "16"
+#define WR_CHANNEL "22"
+#define WR_PF "wechat_wx-2001-android-100-weread"
+#define WR_WX_APPID "wxab9b71ad2b90ff34"
+#define WR_READER_API "10.2.3.94"
 #define WR_DIR "/sdcard/.weread"
 /*
  * 流式读取的单次块大小。读块与阅读页扫描窗口共用这个常量：窗口按 2 KB 开、读块给了 4 KB，
@@ -11,8 +22,23 @@
  * One streaming read unit. The reader-page scan window is derived from this constant: a 4 KB
  * read against a window sized for 2 KB overran it and faulted inside reader_fields_chunk.
  */
-#define WR_FIELD_CHUNK 4096u
-#define WR_AGENT "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36 Edg/135.0.0.0"
+/* App 通道客户端（weread_app.c）。所有 i.weread.qq.com 的取数与鉴权都从这里出。
+ * App-channel client (weread_app.c): every i.weread.qq.com fetch and auth step lives here. */
+bool wr_app_headers(void *http, bool post);
+bool wr_app_login(char *qr, size_t cap);
+bool wr_app_renew(void);
+bool wr_app_logged_in(void);
+void wr_qr_show(const char *text);
+void wr_app_logout(void);
+bool wr_app_account(char *vid, size_t vcap, char *token, size_t tcap, char *name, size_t ncap);
+bool wr_app_meta_set(const char *book, uint32_t version, const char *format);
+bool wr_app_meta_get(const char *book, uint32_t *version, char *format, size_t cap);
+char *wr_app_chapter(const char *book, const char *chapter, const char *workspace,
+                     bool *plain, size_t *length, int64_t deadline_us);
+bool wr_app_report(const char *book, const wr_chapter_t *chapter, unsigned offset, unsigned pct,
+                   unsigned seconds, bool *post_started);
+bool wr_app_book_info(const char *book, uint32_t *version, char *format, size_t cap);
+#define WR_AGENT WR_UA
 
 typedef struct { char ps[128], pc[128], token[128], referer[384]; } wr_reader_t;
 

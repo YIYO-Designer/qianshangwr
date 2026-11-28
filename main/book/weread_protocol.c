@@ -126,234 +126,34 @@ static bool reader_fields_chunk(const char *data, size_t length, void *context) 
     return false;
 }
 
+/* App 通道不存在 /web/reader 这个页面，referer 已无意义：留空串，插图解析只认绝对 URL。
+ * There is no reader page on the App channel; keep it empty so only absolute image URLs resolve. */
 bool wr_reader_referer_for(const char *book, const char *chapter, char *out, size_t cap) {
-    char b[128], c[128];
-    if (!out || !cap || !encode_id(book, b) || !encode_id(chapter, c)) return false;
-    int n = snprintf(out, cap, WR_HOST "/web/reader/%sk%s", b, c);
-    return n > 0 && (size_t)n < cap;
+    (void)book; (void)chapter;
+    if (out && cap) out[0] = 0;
+    return true;
 }
 
 bool wr_reader(const char *book, const char *chapter, wr_reader_t *reader) {
-    char b[128], c[128];
-    if (!encode_id(book, b) || !encode_id(chapter, c)) return false;
+    if (!reader) return false;
     memset(reader, 0, sizeof(*reader));
-    snprintf(reader->referer, sizeof(reader->referer), WR_HOST "/web/reader/%sk%s", b, c);
-    reader_scan_t *scan = heap_caps_calloc(1, sizeof(*scan), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!scan) return false;
-    scan->reader = reader;
-    bool ok = wr_http_reader_fields(reader->referer + sizeof(WR_HOST)-1, 3*1024*1024,
-                                    reader_fields_chunk, scan) && reader->ps[0];
-    free(scan);
-    return ok;
+    (void)book; (void)chapter;
+    return wr_app_logged_in();
 }
 
-static bool content_body(const char *book, const char *chapter, const wr_reader_t *reader, char out[1000]) {
-    char b[128], c[128], pc[128], epoch[20], signature[12];
-    unsigned now = (unsigned)time(NULL);
-    if (now < 1704067200 || !encode_id(book, b) || !encode_id(chapter, c)) return false;
-    snprintf(epoch, sizeof(epoch), "%u", now);
-    if (!encode_id(epoch, pc)) return false;
-    if (!strcmp(pc, reader->ps)) {
-        snprintf(epoch, sizeof(epoch), "%u", ++now);
-        if (!encode_id(epoch, pc)) return false;
-    }
-    unsigned r = esp_random() % 10000;
-    r *= r;
-    snprintf(out, 1000, "b=%s&c=%s&ct=%u&pc=%s&prevChapter=false&ps=%s&r=%u&sc=1&st=0", b, c, now, pc, reader->ps, r);
-    sign_query(out, signature);
-    snprintf(out, 1000, "{\"b\":\"%s\",\"c\":\"%s\",\"r\":%u,\"ct\":%u,\"ps\":\"%s\",\"pc\":\"%s\","
-             "\"sc\":1,\"prevChapter\":\"false\",\"st\":0,\"s\":\"%s\"}", b, c, r, now, reader->ps, pc, signature);
-    return true;
-}
-
-// CrossMux-style disk staging keeps raw response fragments outside the heap.
-#define WR_SHARD_LIMIT (6u * 1024u * 1024u)
-#define WR_SHARD_BUFFER 4096u
-
-static bool append_verified_shard(FILE *source, FILE *encoded, uint8_t *buffer,
-                                  size_t bytes, size_t *total, bool first) {
-    char expected[32];
-    if (bytes <= 33 || bytes - 32 > WR_SHARD_LIMIT - *total ||
-        fseek(source, 0, SEEK_SET) || fread(expected, 1, sizeof(expected), source) != sizeof(expected))
-        return false;
-    md5_context_t md5_state;
-    esp_rom_md5_init(&md5_state);
-    size_t remaining = bytes - sizeof(expected);
-    size_t written = 0;
-    while (remaining && !wr_cancelled() && !wr_prefetch_yield_requested()) {
-        size_t n = remaining < WR_SHARD_BUFFER ? remaining : WR_SHARD_BUFFER;
-        if (fread(buffer, 1, n, source) != n) return false;
-        esp_rom_md5_update(&md5_state, buffer, n);
-        const size_t skip = first && !written ? 1 : 0;
-        if (fwrite(buffer + skip, 1, n - skip, encoded) != n - skip) return false;
-        written += n - skip;
-        remaining -= n;
-    }
-    uint8_t digest[16];
-    char hex[33];
-    esp_rom_md5_final(digest, &md5_state);
-    hex_bytes(digest, sizeof(digest), hex);
-    if (remaining || strncasecmp(expected, hex, sizeof(expected))) return false;
-    *total += written;
-    return true;
-}
-
-static bool restore_file_order(FILE *file, size_t size) {
-    unsigned positions[10] = {0, 2};
-    unsigned count = 2;
-    if (size >= 11) {
-        size_t tail = (size+9)/10;
-        if (tail > 4) tail = 4;
-        uint8_t tail_data[4];
-        if (fseek(file, (long)(size - tail), SEEK_SET) ||
-            fread(tail_data, 1, tail, file) != tail) return false;
-        char decimal[40];
-        unsigned used = 0;
-        for (size_t i = 0; i < tail; ++i) {
-            unsigned value = tail_data[tail-1-i], spread = 0;
-            for (unsigned bit = 0; bit < 8; ++bit) spread |= ((value >> bit) & 1u) << (bit*2);
-            used += snprintf(decimal+used, sizeof(decimal)-used, "%u", spread);
-        }
-        unsigned modulus = (unsigned)(size-tail-2), step = 1;
-        for (unsigned i = modulus; i >= 10; i /= 10) ++step;
-        count = 0;
-        for (unsigned i = 0; count < 10 && i+step < used; i += step) {
-            unsigned a = 0, b = 0;
-            for (unsigned j = 0; j < step; ++j) {
-                a = a*10 + (unsigned)(decimal[i+j]-'0');
-                b = b*10 + (unsigned)(decimal[i+j+1]-'0');
-            }
-            positions[count++] = a % modulus;
-            positions[count++] = b % modulus;
-        }
-    }
-    if (size < 4 || !count) return false;
-    while (count >= 2) {
-        unsigned right = positions[--count], left = positions[--count];
-        for (int delta = 1; delta >= 0; --delta) {
-            long a = (long)left + delta, b = (long)right + delta;
-            if (a >= (long)size || b >= (long)size || fseek(file, a, SEEK_SET)) return false;
-            int first = fgetc(file);
-            if (first == EOF || fseek(file, b, SEEK_SET)) return false;
-            int second = fgetc(file);
-            if (second == EOF || fseek(file, a, SEEK_SET) || fputc(second, file) == EOF ||
-                fseek(file, b, SEEK_SET) || fputc(first, file) == EOF) return false;
-        }
-    }
-    return true;
-}
-
-static unsigned base64_value(uint8_t c) {
-    if (c >= 'A' && c <= 'Z') return c - 'A';
-    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
-    if (c >= '0' && c <= '9') return c - '0' + 52;
-    if (c == '-' || c == '+') return 62;
-    if (c == '_' || c == '/') return 63;
-    return 64;
-}
-
-static char *decode_staged_chapter(FILE *encoded, uint8_t *buffer, size_t bytes, size_t *length) {
-    if (!restore_file_order(encoded, bytes) || fseek(encoded, 0, SEEK_SET)) return NULL;
-    char *result = heap_caps_malloc(bytes * 3 / 4 + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!result) return NULL;
-    unsigned bits = 0, accumulator = 0;
-    size_t written = 0;
-    while (bytes && !wr_cancelled() && !wr_prefetch_yield_requested()) {
-        const size_t n = bytes < WR_SHARD_BUFFER ? bytes : WR_SHARD_BUFFER;
-        if (fread(buffer, 1, n, encoded) != n) break;
-        for (size_t i = 0; i < n; ++i) {
-            unsigned value = base64_value(buffer[i]);
-            if (value == 64) continue;
-            accumulator = (accumulator << 6) | value;
-            bits += 6;
-            if (bits >= 8) {
-                bits -= 8;
-                result[written++] = (char)(accumulator >> bits);
-            }
-        }
-        bytes -= n;
-    }
-    if (bytes || bits == 6 || !written) { free(result); return NULL; }
-    result[written] = 0;
-    *length = written;
-    return result;
-}
-
-static bool download_shard(const char *url, const char *json, const char *referer,
-                            const char *path, size_t *size, int64_t deadline_us) {
-    if (deadline_us) {
-        const int64_t ms = (deadline_us - esp_timer_get_time()) / 1000;
-        if (ms <= 0) return false;
-        wr_http_budget((unsigned)ms, false);
-    }
-    return wr_http_chapter_file(url, json, referer, path, WR_SHARD_LIMIT, size);
-}
-
+/*
+ * 章节正文：App 通道一次 /book/chapterdownload 就落一个 zip/tar，包内本章条目解出来即可，
+ * 不再有 e_0/e_1/e_3 分片、xor 解码与 md5 校验那一套。
+ * The App channel returns one zip/tar per chapter; the e_0/e_1/e_3 shards, XOR decode and MD5
+ * verification are gone with the web channel.
+ */
 char *wr_chapter_content(const char *book, const char *chapter, const wr_reader_t *reader,
                          const char *workspace, bool *plain, size_t *length, int64_t deadline_us) {
-    static const char *const epub[] = {"/web/book/chapter/e_0", "/web/book/chapter/e_1", "/web/book/chapter/e_3"};
-    static const char *const text[] = {"/web/book/chapter/t_0", "/web/book/chapter/t_1"};
-    struct {
-        char json[1000], incoming[WR_PATH], combined[WR_PATH];
-        uint8_t buffer[WR_SHARD_BUFFER + 1];
-    } *scratch = heap_caps_malloc(sizeof(*scratch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!scratch) return NULL;
-    char *json = scratch->json, *incoming = scratch->incoming, *combined = scratch->combined;
-    if (!content_body(book, chapter, reader, json) ||
-        snprintf(incoming, WR_PATH, "%s/shard.part", workspace) >= WR_PATH ||
-        snprintf(combined, WR_PATH, "%s/chapter-encoded.part", workspace) >= WR_PATH) {
-        free(scratch);
-        return NULL;
-    }
-    uint8_t *buffer = scratch->buffer;
-    FILE *source = NULL, *encoded = NULL;
-    char *result = NULL;
-    size_t bytes = 0, total = 0;
-    bool integrity_failed = false;
+    if (!plain || !length) return NULL;
     *plain = false;
-    if (!download_shard(epub[0], json, reader->referer, incoming, &bytes, deadline_us)) goto done;
-    source = fopen(incoming, "rb");
-    if (!source) goto done;
-    const size_t sample = fread(buffer, 1, WR_SHARD_BUFFER, source);
-    buffer[sample] = 0;
-    if (sample >= 4 && !memcmp(buffer, "PK\003\004", 4)) {
-        if (fseek(source, 0, SEEK_SET)) goto done;
-        result = heap_caps_malloc(bytes + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (result && fread(result, 1, bytes, source) != bytes) { free(result); result = NULL; }
-        if (result) { result[bytes] = 0; *length = bytes; }
-        goto done;
-    }
-    *plain = sample && buffer[0] == '{' && strstr((char *)buffer, "\"bookId\"");
-    const char *const *endpoints = *plain ? text : epub;
-    encoded = fopen(combined, "w+b");
-    if (!encoded) { wr_error_set("无法创建章节合并文件"); goto done; }
-    for (unsigned i = 0; i < (*plain ? 2u : 3u); ++i) {
-        if (i || *plain) {
-            if (source) { fclose(source); source = NULL; }
-            if (!download_shard(endpoints[i], json, reader->referer, incoming, &bytes, deadline_us))
-                goto done;
-            source = fopen(incoming, "rb");
-            if (!source) goto done;
-        }
-        if (!append_verified_shard(source, encoded, buffer, bytes, &total, i == 0)) {
-            integrity_failed = true;
-            goto done;
-        }
-    }
-    const int64_t decode_start = esp_timer_get_time();
-    result = decode_staged_chapter(encoded, buffer, total, length);
-    ESP_LOGI("WEREAD", "SD shard decode encoded=%u decoded=%u elapsed_ms=%lld result=%d",
-             (unsigned)total, result ? (unsigned)*length : 0,
-             (long long)((esp_timer_get_time() - decode_start) / 1000), result != NULL);
-done:
-    if (source) fclose(source);
-    if (encoded) fclose(encoded);
-    unlink(incoming);
-    unlink(combined);
-    free(scratch);
-    if (integrity_failed && !wr_cancelled() && !wr_prefetch_yield_requested())
-        wr_error_set("章节分片完整性校验失败");
-    return result;
+    *length = 0;
+    (void)reader;
+    return wr_app_chapter(book, chapter, workspace, plain, length, deadline_us);
 }
 
 static bool unsigned_field(const cJSON *object, const char *key, unsigned *value) {
@@ -371,7 +171,7 @@ bool wr_remote_position_with_chapters(const char *id, wr_chapter_t *chapter, uns
     char path[120];
     if (absent) *absent = false;
     if (!wr_safe(id)) return false;
-    snprintf(path, sizeof(path), "/web/book/getProgress?bookId=%s", id);
+    snprintf(path, sizeof(path), "/book/getprogress?bookId=%s", id);
     cJSON *response = wr_json(path, NULL);
     const cJSON *root = cJSON_GetObjectItemCaseSensitive(response, "data");
     if (!cJSON_IsObject(root)) root = response;
@@ -394,7 +194,7 @@ bool wr_remote_position_with_chapters(const char *id, wr_chapter_t *chapter, uns
         else {
             char query[100];
             snprintf(query, sizeof(query), "{\"bookIds\":[\"%s\"]}", id);
-            cJSON *toc = wr_json("/web/book/chapterInfos", query);
+            cJSON *toc = wr_json("/book/chapterInfos", query);
             const cJSON *updated = cJSON_GetObjectItemCaseSensitive(toc, "updated");
             const cJSON *item = cJSON_GetArrayItem(updated, 0);
             const cJSON *chapters = cJSON_GetObjectItemCaseSensitive(item, "chapterInfos");
@@ -443,62 +243,20 @@ static void web_app_id(char id[40]) {
     snprintf(id, 40, "wb%sh%u", lengths, hash);
 }
 
+/*
+ * 上报只走 POST /book/read 的 App 形态：下划线 payload + GenSignature(guest, random, ts, payload)。
+ * 网页版的 appId/b/c/ci/co/ct/pc/pr/ps/rn/sg/ts + sign_query 全部废弃。
+ * Upload is App-only now: the underscore payload signed by GenSignature(guest, random, ts, payload).
+ */
 static bool send_position(const char *id, const wr_chapter_t *chapter, unsigned offset, unsigned pct,
                           unsigned seconds, wr_reader_t reader, bool *post_started) {
-    char b[128], c[128], app[40], date[20], sig[12], sg[65], text[190], body[1400];
-    unsigned now = (unsigned)time(NULL), rn = esp_random() % 1000;
-    unsigned long long ts = (unsigned long long)now*1000 + esp_random()%1000;
-    if (now < 1704067200 || !encode_id(id, b) || !encode_id(chapter->id, c)) return false;
-    if (!reader.pc[0]) {
-        snprintf(date, sizeof(date), "%u", now);
-        if (!encode_id(date, reader.pc)) return false;
-    }
-    web_app_id(app);
-    snprintf(text, sizeof(text), "%llu%u%s", ts, rn, reader.token[0] ? reader.token : "3c5c8717f3daf09iop3423zafeqoi");
-    uint8_t digest[32];
-    size_t written;
-    if (psa_crypto_init() != PSA_SUCCESS || psa_hash_compute(PSA_ALG_SHA_256, (const uint8_t *)text, strlen(text),
-                                                             digest, sizeof(digest), &written) != PSA_SUCCESS || written != sizeof(digest)) return false;
-    hex_bytes(digest, sizeof(digest), sg);
-    char rt_query[32] = "", rt_body[32] = "";
-    if (seconds) {
-        snprintf(rt_query, sizeof(rt_query), "&rt=%u", seconds);
-        snprintf(rt_body, sizeof(rt_body), ",\"rt\":%u", seconds);
-    }
-    if (!seconds) {
-        snprintf(body, sizeof(body), "appId=%s&b=%s&c=%s&ci=%u&co=%u&ct=%u&pc=%s&pr=%u&ps=%s&sm=",
-                 app, b, c, chapter->index, offset, now, reader.pc, pct, reader.ps);
-        sign_query(body, sig);
-        snprintf(body, sizeof(body), "{\"appId\":\"%s\",\"b\":\"%s\",\"c\":\"%s\",\"ci\":%u,\"co\":%u,\"ct\":%u,"
-                 "\"pc\":\"%s\",\"pr\":%u,\"ps\":\"%s\",\"sm\":\"\",\"s\":\"%s\"}",
-                 app, b, c, chapter->index, offset, now, reader.pc, pct, reader.ps, sig);
-        free(wr_http("/web/book/read", body, reader.referer, 16384, NULL));
-    }
-    snprintf(body, sizeof(body), "appId=%s&b=%s&c=%s&ci=%u&co=%u&ct=%u&pc=%s&pr=%u&ps=%s&rn=%u%s&sg=%s&sm=&ts=%llu",
-             app, b, c, chapter->index, offset, now, reader.pc, pct, reader.ps, rn, rt_query, sg, ts);
-    sign_query(body, sig);
-    snprintf(body, sizeof(body), "{\"appId\":\"%s\",\"b\":\"%s\",\"c\":\"%s\",\"ci\":%u,\"co\":%u,\"ct\":%u,"
-             "\"pc\":\"%s\",\"pr\":%u,\"ps\":\"%s\",\"rn\":%u%s,\"sg\":\"%s\",\"sm\":\"\",\"ts\":%llu,\"s\":\"%s\"}",
-             app, b, c, chapter->index, offset, now, reader.pc, pct, reader.ps, rn, rt_body, sg, ts, sig);
-    char *data = post_started ? wr_http_report(body, reader.referer, post_started)
-                              : wr_http("/web/book/read", body, reader.referer, 16384, NULL);
-    cJSON *json = data ? cJSON_ParseWithOpts(data, NULL, true) : NULL;
-    free(data);
-    const cJSON *succ = cJSON_GetObjectItemCaseSensitive(json, "succ");
-    bool ok = cJSON_IsTrue(succ) || (cJSON_IsNumber(succ) && succ->valueint == 1);
-    cJSON_Delete(json);
-    if (!seconds) {
-        wr_chapter_t observed;
-        unsigned co, pr;
-        return wr_remote_position(id, &observed, &co, &pr) && !strcmp(observed.id, chapter->id) && co == offset;
-    }
-    return ok;
+    (void)reader;
+    return wr_app_report(id, chapter, offset, pct, seconds, post_started);
 }
 
 bool wr_send_position(const char *id, const wr_chapter_t *chapter, unsigned offset, unsigned pct) {
-    wr_reader_t reader;
-    if (!wr_reader_fields_cached(id, chapter->id, &reader) && !wr_reader(id, chapter->id, &reader)) return false;
-    return send_position(id, chapter, offset, pct, 0, reader, NULL);
+    if (!wr_app_logged_in()) return false;
+    return send_position(id, chapter, offset, pct, 0, (wr_reader_t){0}, NULL);
 }
 
 bool wr_send_duration(const char *id, const wr_chapter_t *chapter, unsigned offset, unsigned pct,

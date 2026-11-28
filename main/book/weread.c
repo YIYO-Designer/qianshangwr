@@ -170,6 +170,15 @@ static wr_job_t s_active_job;
 static atomic_bool s_cancel;
 static unsigned s_done, s_total;
 static char s_qr[180];
+
+/* App 登录在长轮询之前就要把二维码文本交出去：UI 线程靠它画码，不能等扫码完成。
+ * Hand the QR text over before the long poll starts; the UI draws it while the user scans. */
+void wr_qr_show(const char *text) {
+    if (!text || !*text) return;
+    portENTER_CRITICAL(&s_lock);
+    snprintf(s_qr, sizeof(s_qr), "%s", text);
+    portEXIT_CRITICAL(&s_lock);
+}
 static wr_account_t s_http_account;
 static char s_cookies[1024];
 static _Atomic bool s_expired;
@@ -850,14 +859,12 @@ static char *http_request_reusable(wr_http_context_t *request, const char *url, 
      * （/web/book/chapterInfos 必现），而发布版用的是 identity；POST 一律回到 identity。
      * Only GETs ask for gzip: POSTs carrying Accept-Encoding: gzip are rejected by the gateway
      * with a 400 HTML page (/web/book/chapterInfos reproduces this every time). */
-    esp_http_client_set_header(http, "Accept-Encoding", (service && !body) ? "gzip" : "identity");
-    esp_http_client_set_header(http, "Referer", referer ? referer : WR_HOST "/");
-    if (service) {
-        esp_http_client_set_header(http, "Accept", "application/json, text/plain, */*");
-        esp_http_client_set_header(http, "Origin", WR_HOST);
-    }
-    if (carry_cookie && request->cookie_snapshot[0])
-        esp_http_client_set_header(http, "Cookie", request->cookie_snapshot);
+    /* App 通道只用头鉴权：accessToken/vid 与指纹头，不再有 Cookie、Referer、Origin。
+     * The App channel authenticates by headers only — no Cookie, Referer or Origin. */
+    (void)referer; (void)carry_cookie;
+    esp_http_client_set_header(http, "Accept-Encoding", "identity");
+    if (service) wr_app_headers(http, body != NULL);
+    else esp_http_client_set_header(http, "User-Agent", WR_UA);
     int body_size = body ? (int)strlen(body) : 0;
     if (body) esp_http_client_set_header(http, "Content-Type", "application/json;charset=UTF-8");
     /* body 为空时这一步只是清掉上一轮 POST 残留的 post_data/post_len；它内部会顺手删除
@@ -1205,15 +1212,12 @@ static char *http_request_stream(const char *url, const char *body, const char *
         http = esp_http_client_init(&config);
         if (!http) { s_error_message = "无法创建网络请求"; free(request); return NULL; }
     }
-    esp_http_client_set_header(http, "Accept-Encoding", chunk ? "gzip" : "identity");
-    esp_http_client_set_header(http, "Referer", referer ? referer : WR_HOST "/");
-    if (service) {
-        esp_http_client_set_header(http,"Accept","application/json, text/plain, */*");
-        esp_http_client_set_header(http,"Origin",WR_HOST);
-    }
-    // 章包同样要带 Cookie，否则 401 后只能逐张下载插图。/ Bundles need the cookie too.
-    if (url_needs_cookies(url) && request->cookie_snapshot[0])
-        esp_http_client_set_header(http,"Cookie",request->cookie_snapshot);
+    /* 流式通路（章节包/插图）走同一套 App 头；插图域只补 UA。
+     * The streaming path uses the same App headers; image hosts only need the UA. */
+    (void)referer; (void)chunk;
+    esp_http_client_set_header(http, "Accept-Encoding", "identity");
+    if (service) wr_app_headers(http, body != NULL);
+    else esp_http_client_set_header(http, "User-Agent", WR_UA);
     if (body) {
         esp_http_client_set_method(http, HTTP_METHOD_POST);
         esp_http_client_set_header(http, "Content-Type", "application/json;charset=UTF-8");
@@ -1547,7 +1551,7 @@ static char *http_request(const char *url, const char *body, const char *referer
      * connection and start over on a redirect, so send them straight to the redirect-following path. */
     const bool external = url[0] != '/';
     if (body && !chunk && !post_started && xTaskGetCurrentTaskHandle() == s_worker &&
-        s_stream_deadline_us && !s_stream_partial && !strncmp(url, "/web/book/chapter/", 18)) {
+        s_stream_deadline_us && !s_stream_partial && !strncmp(url, "/book/chapterdownload", 20)) {
         char *data = http_request_stream(url, body, referer, limit, length, NULL, NULL,
                                          NULL, NULL, true, NULL);
         if (data || wr_cancelled() || wr_prefetch_yield_requested() || s_expired ||
@@ -1557,7 +1561,7 @@ static char *http_request(const char *url, const char *body, const char *referer
     const bool complete = !chunk && !post_started && !external &&
         xTaskGetCurrentTaskHandle() == s_worker &&
         !s_stream_deadline_us &&
-        (!checking_session_http() || !strcmp(url, "/web/shelf/sync"));
+        (!checking_session_http() || !strncmp(url, "/book/shelf/sync", 17));
     if (complete) {
         wr_http_context_t *request = heap_caps_calloc(1, sizeof(*request), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (request) {
@@ -1635,7 +1639,7 @@ bool wr_http_reader_fields(const char *url, size_t limit, wr_http_chunk_fn chunk
 }
 
 char *wr_http_report(const char *body, const char *referer, bool *post_started) {
-    return http_request("/web/book/read", body, referer, 16384, NULL, NULL, NULL, NULL, post_started);
+    return http_request("/book/read", body, referer, 16384, NULL, NULL, NULL, NULL, post_started);
 }
 
 static void *json_alloc(size_t size) { return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }
@@ -1648,62 +1652,18 @@ static bool json_flag_true(const cJSON *field) {
                                       !strcmp(field->valuestring, "true")));
 }
 
+/*
+ * 续期改走 POST /login（code=refreshToken）：签名 GenSignature([guest, deviceId, ts_ms, random,
+ * refreshToken])。-2041 意味着 refreshToken 本身作废，只能重新扫码，由 wr_app_renew 置错误文案。
+ * Renewal is POST /login with code=refreshToken; -2041 means the token itself is dead.
+ */
 static bool renew_session(void) {
-    if (!session_cookie_has("wr_rt")) {
-        ESP_LOGW("WEREAD", "session renewal unavailable refresh_cookie=0");
+    if (!wr_app_renew()) {
+        ESP_LOGW("WEREAD", "session renewal failed");
         return false;
-    }
-    static const char body[] = "{\"rq\":\"%2Fweb%2Fbook%2Fread\",\"ql\":false}";
-    ESP_LOGI("WEREAD", "session renewal start refresh_cookie=1");
-    char *raw = wr_http("/web/login/renewal", body, NULL, 16384, NULL);
-    if (!raw) {
-        ESP_LOGW("WEREAD", "session renewal network/http failure expired=%d", s_expired);
-        return false;
-    }
-    cJSON *json = cJSON_ParseWithOpts(raw, NULL, true);
-    /* 这个应答很小（成功就 10 字节），原样留一行，省得下次再靠猜。 */
-    /* The answer is tiny (ten bytes on success); keep one line of it instead of guessing. */
-    ESP_LOGI("WEREAD", "session renewal body=%.120s", raw);
-    free(raw);
-    if (!json) {
-        ESP_LOGW("WEREAD", "session renewal response parse failed");
-        return false;
-    }
-    const cJSON *data = cJSON_GetObjectItemCaseSensitive(json, "data");
-    if (!cJSON_IsObject(data)) data = json;
-    /*
-     * 服务端这个接口用 succ，不是 succeed：实测成功应答就是 {"succ":1}（10 字节）。
-     * 以前只认 succeed，于是每一次续期都被判成失败，进而把 token 抹掉、界面报"登录已失效"——
-     * 掉线其实是自己判出来的。两个字段都认，且判失败时保留原凭据，不再擦掉登录态。
-     * The endpoint answers with succ, not succeed: a successful renewal is exactly {"succ":1}
-     * (ten bytes, measured). Accepting only succeed made every renewal look rejected, which then
-     * erased the token and reported "login expired" — the drop was self-inflicted. Accept both
-     * and never discard credentials on an inconclusive answer.
-     */
-    const cJSON *success = cJSON_GetObjectItemCaseSensitive(data, "succeed");
-    if (!success) success = cJSON_GetObjectItemCaseSensitive(json, "succeed");
-    const cJSON *succ = cJSON_GetObjectItemCaseSensitive(data, "succ");
-    if (!succ) succ = cJSON_GetObjectItemCaseSensitive(json, "succ");
-    const cJSON *error = cJSON_GetObjectItemCaseSensitive(json, "errcode");
-    if (!error) error = cJSON_GetObjectItemCaseSensitive(json, "errCode");
-    const bool no_error = !error || (cJSON_IsNumber(error) && error->valueint == 0) ||
-        (cJSON_IsString(error) && !strcmp(error->valuestring, "0"));
-    const bool flag_ok = json_flag_true(success) || json_flag_true(succ);
-    bool ok = no_error && flag_ok;
-    cJSON_Delete(json);
-    if (!ok) {
-        s_expired = true;
-        ESP_LOGW("WEREAD", "session renewal rejected");
-        return false;
-    }
-    char token[sizeof(s_http_account.token)];
-    if (s_http_account.token[0] && session_cookie_copy("wr_skey", token, sizeof(token)) &&
-        strcmp(s_http_account.token, token)) {
-        memcpy(s_http_account.token, token, sizeof(s_http_account.token));
-        (void)save_account(&s_http_account);
     }
     s_expired = false;
-    ESP_LOGI("WEREAD", "session renewal confirmed refresh_cookie=%d", session_cookie_has("wr_rt"));
+    ESP_LOGI("WEREAD", "session renewal confirmed");
     return true;
 }
 
@@ -1721,8 +1681,11 @@ static cJSON *wr_json_limit(const char *url, const char *body, size_t limit) {
         if (!json) { s_error_message = "书架数据解析失败"; return NULL; }
         const cJSON *error = cJSON_GetObjectItemCaseSensitive(json, "errcode");
         if (!error) error = cJSON_GetObjectItemCaseSensitive(json, "errCode");
-        if ((cJSON_IsNumber(error) && error->valueint == -2012) ||
-            (cJSON_IsString(error) && !strcmp(error->valuestring, "-2012"))) s_expired = true;
+        if ((cJSON_IsNumber(error) && (error->valueint == -2012 || error->valueint == -2001 ||
+                                       error->valueint == -2013)) ||
+            (cJSON_IsString(error) && (!strcmp(error->valuestring, "-2012") ||
+                                       !strcmp(error->valuestring, "-2001") ||
+                                       !strcmp(error->valuestring, "-2013")))) s_expired = true;
         if (attempt == 0 && s_expired && renew_session()) { cJSON_Delete(json); continue; }
         return json;
     }
@@ -2123,7 +2086,7 @@ static bool sync_shelf(void) {
      * storage with a generous firmware-wide ceiling. */
     cJSON *json = NULL;
     for (unsigned attempt = 0; attempt < 2 && !wr_cancelled(); ++attempt) {
-        json = wr_json_limit("/web/shelf/sync", NULL, 16u * 1024u * 1024u);
+        json = wr_json_limit("/book/shelf/sync?synckey=0&teenmode=0", NULL, 16u * 1024u * 1024u);
         if (json || !s_http_open_failed || attempt != 0 || wr_cancelled()) break;
         ESP_LOGW("WEREAD", "shelf sync connect failed before HTTP response; retrying once");
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -2141,7 +2104,8 @@ static bool sync_shelf(void) {
     if (!cJSON_IsArray(books)) {
         const cJSON *error = cJSON_GetObjectItemCaseSensitive(json,"errcode");
         if (!error) error = cJSON_GetObjectItemCaseSensitive(json,"errCode");
-        if (cJSON_IsNumber(error) && error->valueint == -2012) {
+        if (cJSON_IsNumber(error) && (error->valueint == -2012 || error->valueint == -2013 ||
+                                      error->valueint == -2001)) {
             s_expired = true; s_error_message = "登录已失效，请重新扫码";
         } else s_error_message = "书架响应中缺少书籍列表";
         cJSON_Delete(json); return false;
@@ -2214,14 +2178,9 @@ static bool check_session(void) {
     const cJSON *payload;
     bool valid = false;
     if (!strcmp(full_only_owner, s_http_account.owner)) goto full_shelf;
-    char path[192];
-    int path_size = snprintf(path, sizeof(path), "/web/shelf/sync?onlyBookid=1&cbcount=1&userVid=%s",
-                             s_http_account.owner);
-    if (path_size < 0 || (size_t)path_size >= sizeof(path) || !wr_safe(s_http_account.owner)) {
-        s_error_message = "无法验证微信读书登录状态，请稍后重试";
-        return false;
-    }
-    response = wr_json(path, NULL);
+    /* App 的 shelf/sync 不吃 userVid，只用 synckey；会话归属由 accessToken 决定。
+     * The App shelf/sync takes synckey only; the session identity is the accessToken. */
+    response = wr_json("/book/shelf/sync?synckey=0&teenmode=0", NULL);
     if (!response) {
         if (s_expired || wr_cancelled()) return false;
         if (!s_http_open_failed) goto full_shelf;
@@ -2242,7 +2201,7 @@ static bool check_session(void) {
     if (s_expired || wr_cancelled()) return false;
     ESP_LOGW("WEREAD", "session check light response incompatible; falling back to full shelf");
 full_shelf:
-    response = wr_json("/web/shelf/sync", NULL);
+    response = wr_json("/book/shelf/sync?synckey=0&teenmode=0", NULL);
     if (!response) return false;
     const cJSON *books = cJSON_GetObjectItemCaseSensitive(response, "books");
     if (!cJSON_IsArray(books)) {
@@ -2259,100 +2218,41 @@ full_shelf:
     return valid;
 }
 
+/*
+ * 扫码登录：/wxticket → open.weixin qrconnect（uuid）→ 长轮询 → POST /login。
+ * 二维码内容是纯文本 URL，s_qr 直接交给现成的文本二维码绘制。
+ * QR login: ticket → uuid → long poll → POST /login; s_qr holds the plain confirm URL.
+ */
 static bool login(void) {
-    s_http_account.token[0] = 0;
-    /* Start a new QR login without replaying a stale account's refresh cookie. */
-    if (!clear_session_cookies()) {
-        s_error_message = "无法清理旧登录态，请重试";
-        return false;
-    }
-    cJSON *json = wr_json("/api/auth/getLoginUid", NULL);
-    if (!json) return false;
-    char uid[128], path[220];
-    const cJSON *uid_field = cJSON_GetObjectItemCaseSensitive(json,"uid");
-    if (!uid_field) uid_field = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(json,"data"),"uid");
-    bool ok = wr_value(uid_field, uid, sizeof(uid)) && wr_safe(uid);
-    cJSON_Delete(json);
-    if (!ok) return false;
+    if (wr_cancelled()) return false;
+    s_expired = false;
+    char qr[256] = {0};
     portENTER_CRITICAL(&s_lock);
-    snprintf(s_qr, sizeof(s_qr), WR_HOST "/web/confirm?uid=%s", uid);
+    s_qr[0] = 0;
     portEXIT_CRITICAL(&s_lock);
-    snprintf(path, sizeof(path), "/api/auth/getLoginInfo?uid=%s&otp=", uid);
-    for (int i = 0; i < 120 && !wr_cancelled(); ++i) {
-        vTaskDelay(pdMS_TO_TICKS(2000));
-        json = wr_json(path, NULL);
-        if (!json) {
-            if (s_expired) return false;
-            vTaskDelay(pdMS_TO_TICKS(2000));
-            continue;
+    if (!wr_app_login(qr, sizeof(qr))) return false;
+    char vid[WR_ID], token[sizeof(s_http_account.token)], name[64];
+    if (!wr_app_account(vid, sizeof(vid), token, sizeof(token), name, sizeof(name)) || !wr_safe(vid))
+        return false;
+    wr_account_t account = {0};
+    snprintf(account.owner, sizeof(account.owner), "%s", vid);
+    snprintf(account.token, sizeof(account.token), "%s", token);
+    account.library = strcmp(account.owner, s_http_account.owner) ? esp_random() : s_http_account.library;
+    if (!save_account(&account)) return false;
+    if (strcmp(account.owner, s_http_account.owner)) {
+        WR_SD_SCOPE(WR_DIR);
+        if (scope.allowed) {
+            // 只清「微信读书书架」的索引；旧书转普通本地书，正文与封面都留下。
+            unlink(WR_INDEX);
+            unlink(WR_DIR "/shelf.prev");
+            unlink(WR_CACHED);
         }
-        const cJSON *data = cJSON_GetObjectItemCaseSensitive(json, "data");
-        if (!cJSON_IsObject(data)) data = json;
-        const cJSON *success = cJSON_GetObjectItemCaseSensitive(data, "succeed");
-        if (!success) success = cJSON_GetObjectItemCaseSensitive(json, "succeed");
-        if (cJSON_IsTrue(success) || (cJSON_IsNumber(success) && success->valueint == 1) ||
-            (cJSON_IsString(success) && (!strcmp(success->valuestring,"1") || !strcmp(success->valuestring,"true")))) {
-            wr_account_t account = {0};
-            const cJSON *vid = cJSON_GetObjectItemCaseSensitive(data, "webLoginVid");
-            if (!vid) vid = cJSON_GetObjectItemCaseSensitive(data, "vid");
-            if (!vid) vid = cJSON_GetObjectItemCaseSensitive(data, "userVid");
-            if (!vid) vid = cJSON_GetObjectItemCaseSensitive(data, "user_vid");
-            ok = wr_value(vid, account.owner, sizeof(account.owner)) && wr_safe(account.owner) &&
-                wr_value(cJSON_GetObjectItemCaseSensitive(data, "accessToken"), account.token, sizeof(account.token)) &&
-                wr_safe(account.token) && !wr_cancelled();
-            account.library = strcmp(account.owner,s_http_account.owner) ? esp_random() : s_http_account.library;
-            if (ok) ok = save_account(&account);
-            /*
-             * 把 refresh token 存成 wr_rt：没有这一条，续期接口（/web/login/renewal）根本无从
-             * 调用，会话过期就只能重新扫码。finlater/weread.koplugin 的扫码登录正是把
-             * refreshToken 百分号编码后放进 cookie（wr_vid / wr_skey / wr_ql=0 / wr_rt）。
-             * Keep the refresh token as wr_rt: without it the renewal endpoint can never be
-             * called and an expired session means scanning again. finlater/weread.koplugin's QR
-             * login stores exactly wr_vid / wr_skey / wr_ql=0 / wr_rt with the token encoded.
-             */
-            char encoded[768];
-            const cJSON *refresh = cJSON_GetObjectItemCaseSensitive(data, "refreshToken");
-            if (!refresh) refresh = cJSON_GetObjectItemCaseSensitive(data, "refresh_token");
-            const bool have_refresh = ok && cJSON_IsString(refresh) && refresh->valuestring[0] &&
-                cookie_encode(refresh->valuestring, encoded, sizeof(encoded));
-            cJSON_Delete(json);
-            if (!ok) return false;
-            cookie_lock();
-            int written = snprintf(s_cookies, sizeof(s_cookies), "wr_vid=%s; wr_skey=%s; wr_ql=0%s%s",
-                                   account.owner, account.token,
-                                   have_refresh ? "; wr_rt=" : "", have_refresh ? encoded : "");
-            if (written > 0 && written < (int)sizeof(s_cookies)) save_session_cookies();
-            else {
-                /* 放不下就退回"只有 vid/skey"的旧行为，但要说清楚：这一场会话无法续期。 */
-                /* If it does not fit, keep the vid/skey-only behaviour and say so: no renewal. */
-                snprintf(s_cookies, sizeof(s_cookies), "wr_vid=%s; wr_skey=%s", account.owner, account.token);
-                save_session_cookies();
-                ESP_LOGW("WEREAD", "login refresh token too large (%u), session cannot renew",
-                         (unsigned)strlen(encoded));
-            }
-            cookie_unlock();
-            ESP_LOGI("WEREAD", "login session seeded refresh_cookie=%d", have_refresh);
-            if (strcmp(account.owner, s_http_account.owner)) {
-                WR_SD_SCOPE(WR_DIR);
-                if (scope.allowed) {
-                    // 只清「微信读书书架」的索引；旧书转普通本地书，正文与封面都留下。
-                    // Drop only the WeRead shelf index: the books become plain local books,
-                    // so the EPUB and its cached cover stay on the card.
-                    unlink(WR_INDEX);
-                    unlink(WR_DIR "/shelf.prev");
-                    unlink(WR_CACHED);
-                }
-                // 换账号：旧会话立即失效，避免把旧账号的时长记到新账号。
-                // Account switched: retire the old session so its time can never bill the new one.
-                radio_hold(false);
-                memset(&s_reading, 0, sizeof(s_reading));
-            }
-            s_http_account = account;
-            return true;
-        }
-        cJSON_Delete(json);
+        radio_hold(false);
+        memset(&s_reading, 0, sizeof(s_reading));
     }
-    return false;
+    s_http_account = account;
+    ESP_LOGI("WEREAD", "login ok vid=%s name=%s", vid, name);
+    return true;
 }
 
 bool wr_logout(bool remove_books) {
@@ -2380,6 +2280,7 @@ bool wr_logout(bool remove_books) {
     }
     memset(account.token, 0, sizeof(account.token));
     if (!save_account(&account)) return false;
+    wr_app_logout();
     return clear_session_cookies();
 }
 
