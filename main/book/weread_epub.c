@@ -1559,7 +1559,8 @@ static const cJSON *chapter_array(const cJSON *root, const char *book_id, unsign
     if (cJSON_IsArray(root)) {
         const cJSON *entry;
         cJSON_ArrayForEach(entry, root) {
-            if (cJSON_GetObjectItemCaseSensitive(entry, "chapterUid")) return root;
+            if (cJSON_GetObjectItemCaseSensitive(entry, "chapterUid") ||
+                cJSON_GetObjectItemCaseSensitive(entry, "chapterIdx")) return root;
             char entry_id[WR_ID];
             if (wr_value(cJSON_GetObjectItemCaseSensitive(entry, "bookId"), entry_id, sizeof(entry_id)) &&
                 strcmp(entry_id, book_id)) continue;
