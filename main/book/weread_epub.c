@@ -1112,6 +1112,7 @@ static char *fetch_chapter_content(const wr_book_t *book, const wr_chapter_t *ch
         (void)wr_reader_referer_for(book->id, chapter->id, fields.referer, sizeof(fields.referer));
         wr_reader_fields_store(book->id, chapter->id, &fields);
     }
+    wr_summary_store(book->id, chapter->id, content, *size);   /* 供 /book/read 的 summary */
     ESP_LOGI("WEREAD", "cache fetch index=%u bytes=%u elapsed_ms=%lld result=1",
              index + 1, (unsigned)*size,
              (long long)((esp_timer_get_time() - started) / 1000));

@@ -22,6 +22,7 @@
  * One streaming read unit. The reader-page scan window is derived from this constant: a 4 KB
  * read against a window sized for 2 KB overran it and faulted inside reader_fields_chunk.
  */
+#define WR_FIELD_CHUNK 4096u
 /* App 通道客户端（weread_app.c）。所有 i.weread.qq.com 的取数与鉴权都从这里出。
  * App-channel client (weread_app.c): every i.weread.qq.com fetch and auth step lives here. */
 bool wr_app_headers(void *http, bool post);
@@ -31,6 +32,10 @@ bool wr_app_renew(void);
 bool wr_app_logged_in(void);
 void wr_qr_show(const char *text);
 void wr_app_logout(void);
+bool wr_app_preflight(bool expired);
+void wr_app_maintain(void);
+void wr_summary_store(const char *book, const char *chapter, const char *raw, size_t len);
+bool wr_summary_get(const char *book, const char *chapter, char *out, size_t cap);
 bool wr_app_account(char *vid, size_t vcap, char *token, size_t tcap, char *name, size_t ncap);
 bool wr_app_meta_set(const char *book, uint32_t version, const char *format);
 bool wr_app_meta_get(const char *book, uint32_t *version, char *format, size_t cap);

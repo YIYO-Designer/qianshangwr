@@ -263,3 +263,28 @@ GET /book/chapterdownload?bookId=&bookType=epub|txt&bookVersion=
 **核心阅读链路与归档 1:1**：常量、头、算法、签名元素、payload、路径、参数、body 字段、错误码自愈均对齐。
 **不是整份归档 1:1**：传输策略（keep-alive/超时/保活节奏）、`summary`、字符偏移、加密包、二维码图片形态与文档有差；
 另外 §4.5/§4.6/§6/§8 的接口本固件没有功能入口。上述差异都已在此列明，没有一处是“静默按旧网页通道跑”。
+
+## 9. 第三轮查审：逐项消除 8.2 的差异（2026-11-28）
+
+按"必须百分百跟文档一样"重做，8.2 的九项处理结果：
+
+| 条款 | 处理 | 证据 |
+| --- | --- | --- |
+| §1.1 `Connection: close` + 25s | 两条通路都无条件写 `Connection: close`；`WR_HTTP_READ_TIMEOUT_MS`/`LOGIN`/`CHECK` 全为 `25000`；服务请求不再进 keep-alive 池（`complete` 加 `!service`），每个请求新建连接 | `weread.c` 头注入两处、`complete` 判定、411–413 行 |
+| §1.3 提前 90 分钟续期 | `wr_app_preflight(expired)`：过期标记在身且距上次续期 ≥90 分钟，先 `wr_app_renew()` 再发；登录/`/wxticket` 自身除外 | `weread_app.c` + `wr_http()` 入口 |
+| §1.3 每 25 分钟保活 | `wr_app_maintain()` 由 worker 每个循环调用；空闲等待从 `portMAX_DELAY` 改为 60 秒一醒，到 25 分钟即 `ensureAlive(force)` | `weread_app.c` + `worker_task` |
+| §1.3 续期单飞 | 互斥内再判：距上次成功续期 <60 秒且有 token，直接复用结果，不再打第二次 `/login` | `wr_app_renew()` |
+| §1.4 maxAttempts=3 / 350ms*attempt | `wr_http()` 统一重试；`wr_http_chapter_file()` 同步改为 3 次；只在 `status==0`（无 HTTP 应答）退避，401/403/业务码不重试 | `weread.c` |
+| §7.1 `summary` 前 200 字 | 章节正文取回时 `wr_summary_store()` 去标签存前 200 字（按码点截断，不留半字）；上报时 `wr_summary_get()` 填 `summary`，JSON 转义 | `weread.c`、`weread_epub.c`、`weread_app.c` |
+| §7.1 `chapterOffset` 按字符 | **核对后本来即字符**：`html_weread_position()` 的 `source_units` 按码点累加（`cp >= 0x10000 ? 2 : 1`），不是 UTF-8 字节；无需改动 | `html_text.c` 1041 行 |
+| §2.1 第二轮吃 hex1 ASCII | 归档正文与同节参考代码矛盾；按参考代码 `mix(bytes.fromhex(mix(src)))`，46 组对照通过 | `tools/weread_sign_host_test.py` |
+| §3.2 二维码 PNG | 实测 JPEG；固件不依赖图片，解出 `connect/confirm?uuid=` 文本画码 | 实测记录 |
+| §5.1 `encryptKey` | 归档无解密步骤；解出非 HTML 只告警并返回失败，不冒充正文 | §6.1 |
+
+顺带修回一处自伤：第一轮重构误删了 `WR_FIELD_CHUNK`（`weread_internal.h`），已恢复 `#define WR_FIELD_CHUNK 4096u`，否则 `weread.c` 无法编译。
+
+### 9.1 结论
+
+8.2 的九项里，六项已按文档落地（传输、保活、单飞、重试、`summary`、字符偏移），一项经核对为误判（字符偏移），三项受归档自身矛盾/实测限制（GenSignature 第二轮、二维码图片格式、加密包解密）只能按参考代码或实测执行，并在此写明。
+
+§4.5 `/book/readinfo`、§4.6 `POST /shelf/delete`、§6 COS、§8 账户/钱包/会员卡：本固件没有对应功能入口，未接。

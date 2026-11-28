@@ -35,6 +35,25 @@
 #define APP_PKG_MAX (24u * 1024u * 1024u)
 #define APP_NVS_NS "weread"
 
+/* 最小 JSON 字符串转义：只处理引号/反斜杠/控制字符，中文原样保留。 */
+static void json_escape(char *dst, size_t cap, const char *src) {
+    size_t j = 0;
+    if (!dst || !cap) return;
+    for (; src && *src && j + 1 < cap; ++src) {
+        const unsigned char c = (unsigned char)*src;
+        if (c == '"' || c == '\\') {
+            if (j + 2 >= cap) break;
+            dst[j++] = '\\';
+            dst[j++] = (char)c;
+        } else if (c < 0x20) {
+            continue;
+        } else {
+            dst[j++] = (char)c;
+        }
+    }
+    dst[j] = 0;
+}
+
 typedef struct {
     char vid[WR_ID];
     char access[768];
@@ -55,6 +74,11 @@ static volatile bool s_blank_auth;
  * Renewal is single-flight: the archive allows exactly one thread to call /login at a time. */
 static StaticSemaphore_t s_renew_lock_buf;
 static SemaphoreHandle_t s_renew_lock;
+/* 归档 §1.3：提前 90 分钟续期、每 25 分钟保活。时间基准用单调 tick，不受 RTC 影响。
+ * Archive §1.3: renew 90 minutes ahead and keep alive every 25 minutes; monotonic ticks. */
+#define RENEW_PREEMPT_US (90LL * 60LL * 1000000LL)
+#define RENEW_KEEPALIVE_US (25LL * 60LL * 1000000LL)
+static volatile int64_t s_last_renew_us;
 static StaticSemaphore_t s_app_mutex_storage;
 static SemaphoreHandle_t s_app_mutex;
 
@@ -428,6 +452,7 @@ bool wr_app_login(char *qr, size_t cap) {
                                        "登录失败：服务端未返回登录态");
         return false;
     }
+    s_last_renew_us = esp_timer_get_time();
     (void)app_guest_refresh();
     ESP_LOGI(APP_TAG, "login ok vid=%s name=%s", s_app.vid, s_app.name);
     return true;
@@ -438,9 +463,38 @@ static bool renew_locked(void);
 bool wr_app_renew(void) {
     if (!s_renew_lock) s_renew_lock = xSemaphoreCreateMutexStatic(&s_renew_lock_buf);
     if (s_renew_lock) (void)xSemaphoreTake(s_renew_lock, portMAX_DELAY);
-    const bool ok = renew_locked();
+    app_load();
+    bool ok;
+    const int64_t now = esp_timer_get_time();
+    if (s_last_renew_us && now - s_last_renew_us < 60000000LL && s_app.access[0]) {
+        /* 一分钟内已经有人续过：后来者直接拿这次结果，不再打一次 /login。
+         * Renewed within the last minute: reuse that result instead of a second /login. */
+        ok = true;
+    } else {
+        ok = renew_locked();
+    }
     if (s_renew_lock) (void)xSemaphoreGive(s_renew_lock);
     return ok;
+}
+
+/* 归档 §1.3 的请求前检查：过期标记置位且距上次续期超过 90 分钟，先续再发。 */
+bool wr_app_preflight(bool expired) {
+    if (!expired) return true;          /* 未过期就不碰 NVS，正常请求零额外开销 */
+    app_load();
+    if (!s_app.vid[0] || !s_app.access[0]) return true;
+    const int64_t now = esp_timer_get_time();
+    if (!s_last_renew_us) { s_last_renew_us = now; return true; }
+    if (expired && now - s_last_renew_us >= RENEW_PREEMPT_US) return wr_app_renew();
+    return true;
+}
+
+/* 归档 §1.3 的 ensureAlive(force=true) 等价物：由 worker 每分钟调一次，25 分钟才真正发请求。 */
+void wr_app_maintain(void) {
+    app_load();
+    if (!s_app.vid[0] || !s_app.access[0]) return;
+    const int64_t now = esp_timer_get_time();
+    if (!s_last_renew_us) { s_last_renew_us = now; return; }
+    if (now - s_last_renew_us >= RENEW_KEEPALIVE_US) (void)wr_app_renew();
 }
 
 static bool renew_locked(void) {
@@ -474,6 +528,7 @@ static bool renew_locked(void) {
         }
         return false;
     }
+    s_last_renew_us = esp_timer_get_time();
     ESP_LOGI(APP_TAG, "session renewed vid=%s", s_app.vid);
     return true;
 }
@@ -782,7 +837,10 @@ bool wr_app_report(const char *book, const wr_chapter_t *chapter, unsigned offse
     if (now < 1704067200ull) return false;
     const unsigned random = esp_random() % 1000;
     const char *zone = "Asia/Shanghai";
-    char random_text[8], stamp_text[24], payload[1024], signature[65], body[1800], chapter_uid[64];
+    char random_text[8], stamp_text[24], payload[1024], signature[65], body[2600], chapter_uid[64];
+    char summary[201] = "", summary_json[420];
+    (void)wr_summary_get(book, chapter->id, summary, sizeof(summary));
+    json_escape(summary_json, sizeof(summary_json), summary);
     snprintf(random_text, sizeof(random_text), "%u", random);
     snprintf(stamp_text, sizeof(stamp_text), "%llu", now);
     snprintf(chapter_uid, sizeof(chapter_uid), "%s", chapter->id);
@@ -811,11 +869,12 @@ bool wr_app_report(const char *book, const wr_chapter_t *chapter, unsigned offse
                  "\"hours\":[%s],\"installId\":\"%s\",\"isLecture\":0,\"isStoryFeed\":0,"
                  "\"lectureTextTime\":0,\"lectureTime\":0,\"novalTime\":0,\"progress\":%u,"
                  "\"random\":%u,\"readingTime\":%u,\"recordCreateTimeZone\":\"%s\",\"reviewId\":\"\","
-                 "\"risk\":0,\"sourceModule\":\"unknown\",\"summary\":\"\",\"timestamp\":%llu,"
+                 "\"risk\":0,\"sourceModule\":\"unknown\",\"summary\":\"%s\",\"timestamp\":%llu,"
                  "\"ttsTime\":0,\"signature\":\"%s\",\"voiceType\":-1,\"wordCount\":0}",
                  s_app.device, book, version, chapter->index, offset,
                  numeric_uid ? "" : "\"", chapter_uid, numeric_uid ? "" : "\"", s_app.device,
-                 hours, s_app.install, pct < 100 ? pct : 100, random, seconds, zone, now, signature);
+                 hours, s_app.install, pct < 100 ? pct : 100, random, seconds, zone,
+                 summary_json, now, signature);
         char *data = post_started ? wr_http_report(body, NULL, post_started)
                                   : wr_http("/book/read", body, NULL, 16384, NULL);
         if (!data) return false;

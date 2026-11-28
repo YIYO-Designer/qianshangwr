@@ -408,9 +408,9 @@ static bool add_stats(const char *owner, unsigned seconds) {
  * changes, measured at 4-13 s before the response headers appear. CAT.1 cellular adds enough
  * RTT that a 15 s budget expires just before the answer lands. Only the login flow gets 40 s;
  * every other request still fails fast at 15 s. */
-#define WR_HTTP_READ_TIMEOUT_MS 15000
-#define WR_HTTP_LOGIN_READ_TIMEOUT_MS 40000
-#define WR_HTTP_CHECK_TIMEOUT_MS 10000
+#define WR_HTTP_READ_TIMEOUT_MS 25000
+#define WR_HTTP_LOGIN_READ_TIMEOUT_MS 25000
+#define WR_HTTP_CHECK_TIMEOUT_MS 25000
 static volatile bool s_login_http_slow;
 static bool s_check_http;
 
@@ -874,6 +874,9 @@ static char *http_request_reusable(wr_http_context_t *request, const char *url, 
         else if (service) wr_app_headers(http, body != NULL);
         else esp_http_client_set_header(http, "User-Agent", WR_UA);
     }
+    /* 归档 §1.1：每个请求都带 Connection: close，不复用连接。 */
+    /* Archive §1.1: every request carries Connection: close; no connection reuse. */
+    esp_http_client_set_header(http, "Connection", "close");
     int body_size = body ? (int)strlen(body) : 0;
     if (body) esp_http_client_set_header(http, "Content-Type", "application/json; charset=UTF-8");
     /* body 为空时这一步只是清掉上一轮 POST 残留的 post_data/post_len；它内部会顺手删除
@@ -1232,6 +1235,7 @@ static char *http_request_stream(const char *url, const char *body, const char *
         else if (service) wr_app_headers(http, body != NULL);
         else esp_http_client_set_header(http, "User-Agent", WR_UA);
     }
+    esp_http_client_set_header(http, "Connection", "close");   /* 归档 §1.1 */
     if (body) {
         esp_http_client_set_method(http, HTTP_METHOD_POST);
         esp_http_client_set_header(http, "Content-Type", "application/json; charset=UTF-8");
@@ -1572,7 +1576,9 @@ static char *http_request(const char *url, const char *body, const char *referer
             esp_timer_get_time() >= s_stream_deadline_us) return data;
         ESP_LOGI("WEREAD", "chapter connection fallback status=%d", s_last_http_status);
     }
-    const bool complete = !chunk && !post_started && !external &&
+    /* App 通道一律新连接：归档 §1.1 的 Connection: close 与连接池互斥。 */
+    const bool service = url[0] == '/';
+    const bool complete = !chunk && !post_started && !external && !service &&
         xTaskGetCurrentTaskHandle() == s_worker &&
         !s_stream_deadline_us &&
         (!checking_session_http() || !strncmp(url, "/shelf/sync", 11));
@@ -1603,11 +1609,70 @@ static char *http_request(const char *url, const char *body, const char *referer
                                fields_received, post_started, false, NULL);
 }
 
+/* ------------------------------------------------------------------ */
+/* 上报用摘要：归档 /book/read 的 summary 取正文前 200 字。            */
+/* Report summary: the archive fills summary with the first 200 chars. */
+/* ------------------------------------------------------------------ */
+#define WR_SUMMARY_CHARS 200
+static char s_sum_book[WR_ID];
+static char s_sum_chapter[WR_ID];
+static char s_sum_text[WR_SUMMARY_CHARS + 1];
+static portMUX_TYPE s_sum_lock = portMUX_INITIALIZER_UNLOCKED;
+
+void wr_summary_store(const char *book, const char *chapter, const char *raw, size_t len) {
+    if (!book || !chapter || !raw) return;
+    char text[WR_SUMMARY_CHARS + 1];
+    unsigned used = 0, chars = 0;
+    bool tag = false, space = false;
+    for (size_t i = 0; i < len && chars < WR_SUMMARY_CHARS; ++i) {
+        char c = raw[i];
+        if (c == '<') { tag = true; continue; }
+        if (c == '>') { tag = false; continue; }
+        if (tag) continue;
+        if (c == '&') {                       /* 跳过实体，避免把 &nbsp; 原样上报 */
+            size_t j = i + 1;
+            while (j < len && j - i <= 8 && raw[j] != ';' && raw[j] != '<' && raw[j] != ' ') ++j;
+            if (j < len && raw[j] == ';') { i = j; continue; }
+        }
+        if ((unsigned char)c < 0x20 || c == '\r' || c == '\n' || c == '\t') c = ' ';
+        if (c == ' ') {
+            if (!used || space) continue;
+            space = true;
+        } else {
+            space = false;
+        }
+        text[used++] = c;
+        if (((unsigned char)c & 0xC0) != 0x80) ++chars;   /* 只在码点起始处计数 */
+    }
+    while (used && text[used - 1] == ' ') --used;
+    while (used && ((unsigned char)text[used - 1] & 0xC0) == 0x80) --used;  /* 不留半个汉字 */
+    text[used] = 0;
+    portENTER_CRITICAL(&s_sum_lock);
+    snprintf(s_sum_book, sizeof(s_sum_book), "%s", book);
+    snprintf(s_sum_chapter, sizeof(s_sum_chapter), "%s", chapter);
+    memcpy(s_sum_text, text, (size_t)used + 1);
+    portEXIT_CRITICAL(&s_sum_lock);
+}
+
+bool wr_summary_get(const char *book, const char *chapter, char *out, size_t cap) {
+    if (!book || !chapter || !out || !cap) return false;
+    bool hit = false;
+    portENTER_CRITICAL(&s_sum_lock);
+    if (s_sum_book[0] && !strcmp(s_sum_book, book) && !strcmp(s_sum_chapter, chapter)) {
+        snprintf(out, cap, "%s", s_sum_text);
+        hit = out[0] != 0;
+    }
+    portEXIT_CRITICAL(&s_sum_lock);
+    return hit;
+}
+
 bool wr_http_chapter_file(const char *url, const char *body, const char *referer,
                           const char *path, size_t limit, size_t *length) {
     *length = 0;
     s_last_http_status = 0;
-    for (unsigned attempt = 0; attempt < 2 && !wr_cancelled() &&
+    /* 归档 §1.4：maxAttempts=3，只有网络异常（无 HTTP 应答）才退避重试。 */
+    /* Archive §1.4: three attempts, backing off only when no HTTP response arrived. */
+    for (unsigned attempt = 0; attempt < 3 && !wr_cancelled() &&
          !wr_prefetch_yield_requested(); ++attempt) {
         if (s_stream_deadline_us && esp_timer_get_time() >= s_stream_deadline_us) break;
         wr_http_file_t output = {.file = fopen(path, "wb")};
@@ -1626,6 +1691,8 @@ bool wr_http_chapter_file(const char *url, const char *body, const char *referer
             break;
         }
         if (s_expired || s_last_http_status == 401 || s_last_http_status == 403) break;
+        if (s_last_http_status != 0 || attempt == 2) break;
+        vTaskDelay(pdMS_TO_TICKS(350u * (attempt + 1)));
     }
     wr_http_budget(0, false);
     if (!*length) unlink(path);
@@ -1633,8 +1700,20 @@ bool wr_http_chapter_file(const char *url, const char *body, const char *referer
 }
 
 char *wr_http(const char *url, const char *body, const char *referer, size_t limit, size_t *length) {
-    s_last_http_status = 0;
-    char *data = http_request(url, body, referer, limit, length, NULL, NULL, NULL, NULL);
+    const bool service = url && url[0] == '/';
+    /* 归档 §1.3：过期标记在身且距上次续期 90 分钟以上，先续期再发。登录/票据自身除外。 */
+    /* Archive §1.3: with the expired flag set and 90 minutes since the last renewal, renew first. */
+    if (service && strncmp(url, "/login", 6) && strncmp(url, "/wxticket", 9) &&
+        !wr_app_preflight(s_expired)) return NULL;
+    char *data = NULL;
+    for (unsigned attempt = 0; attempt < 3 && !wr_cancelled(); ++attempt) {
+        s_last_http_status = 0;
+        data = http_request(url, body, referer, limit, length, NULL, NULL, NULL, NULL);
+        if (data) break;
+        if (wr_cancelled() || s_expired) break;
+        if (s_last_http_status != 0) break;   /* 有 HTTP 应答，是业务错误，不重试 */
+        if (attempt < 2) vTaskDelay(pdMS_TO_TICKS(350u * (attempt + 1)));
+    }
     /* 预算是"下一次请求"的一次性设置，用完即弃，不能漏到后面的请求上。 */
     /* The budget is a one-shot setting for the next request; never leak it into later ones. */
     if (xTaskGetCurrentTaskHandle() == s_worker) {
@@ -2966,6 +3045,7 @@ static void worker_task(void *arg) {
         if (dropped) ESP_LOGI("WEREAD", "boot orphan sweep reclaimed books=%u", dropped);
     }
     for (;;) {
+        wr_app_maintain();
         int64_t now = esp_timer_get_time();
         int slot = -1;
         bool pending = false;
@@ -3019,7 +3099,9 @@ static void worker_task(void *arg) {
             process_report((unsigned)slot, &report);
             http_keepalive_drop();
         } else {
-            ulTaskNotifyTake(pdTRUE, pending ? pdMS_TO_TICKS(500) : portMAX_DELAY);
+            /* 空闲也要每分钟醒一次：归档要求 25 分钟保活一次，不能等到下一个任务才检查。 */
+            /* Wake once a minute even when idle: the archive keeps the session alive every 25 min. */
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(pending ? 500 : 60000));
         }
     }
 }
