@@ -1614,14 +1614,15 @@ static char *http_request(const char *url, const char *body, const char *referer
 /* Report summary: the archive fills summary with the first 200 chars. */
 /* ------------------------------------------------------------------ */
 #define WR_SUMMARY_CHARS 200
+#define WR_SUMMARY_BYTES (WR_SUMMARY_CHARS * 4 + 1)   /* 200 个 4 字节码点的上限 */
 static char s_sum_book[WR_ID];
 static char s_sum_chapter[WR_ID];
-static char s_sum_text[WR_SUMMARY_CHARS + 1];
+static char s_sum_text[WR_SUMMARY_BYTES];
 static portMUX_TYPE s_sum_lock = portMUX_INITIALIZER_UNLOCKED;
 
 void wr_summary_store(const char *book, const char *chapter, const char *raw, size_t len) {
     if (!book || !chapter || !raw) return;
-    char text[WR_SUMMARY_CHARS + 1];
+    char text[WR_SUMMARY_BYTES];
     unsigned used = 0, chars = 0;
     bool tag = false, space = false;
     for (size_t i = 0; i < len && chars < WR_SUMMARY_CHARS; ++i) {
@@ -1763,16 +1764,11 @@ static bool renew_session(void) {
 static cJSON *wr_json_limit(const char *url, const char *body, size_t limit) {
     /* 归档 §1.4：maxAttempts=3，只有网络异常才重试，间隔 350ms*attempt。业务错误不重试。
      * Archive §1.4: three attempts, network failures only, 350 ms * attempt between tries. */
-    for (unsigned attempt = 0; attempt < 3 && !wr_cancelled(); ++attempt) {
+    for (unsigned attempt = 0; attempt < 2 && !wr_cancelled(); ++attempt) {
+        /* 网络重试已在 wr_http 内做满 3 次；这里只留一次"续期后重发"，避免叠加成 9 次。 */
+        /* wr_http already performs the 3 network attempts; this loop only adds one post-renewal resend. */
         char *data = wr_http(url, body, NULL, limit, NULL);
-        if (!data) {
-            if (attempt == 0 && s_expired && renew_session()) continue;
-            if (attempt + 1 < 3 && !wr_cancelled()) {
-                vTaskDelay(pdMS_TO_TICKS(350u * (attempt + 1)));
-                continue;
-            }
-            return NULL;
-        }
+        if (!data) return NULL;
         if (wr_cancelled()) { free(data); return NULL; }
         // cJSON hooks are global; the other firmware clients can parse concurrently.
         cJSON *json = cJSON_ParseWithOpts(data, NULL, true);
