@@ -1,0 +1,208 @@
+{
+  "schema": 1,
+  "tag": "metalio-s31-v0.3.3-rc118",
+  "files": {
+    "bootloader.bin": {
+      "asset": "Metalio-S31-bootloader-0.3.3-rc118.bin",
+      "size": 24112,
+      "sha256": "7083a7e9854d01700feaa466545b1d3da6e1a73efd70c6d85ca9a2b85f9ebf18"
+    },
+    "partitions.bin": {
+      "asset": "Metalio-S31-partitions-0.3.3-rc118.bin",
+      "size": 3072,
+      "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+    },
+    "firmware.bin": {
+      "asset": "kiikoread-metalio47-0.3.3-rc118.bin",
+      "size": 5223856,
+      "sha256": "e0adb5dfb33ab8f17bee3d156f4b32b3c12a6371b7794324d608065df1c5307e"
+    },
+    "ota_data_initial.bin": {
+      "asset": "Metalio-S31-ota-data-0.3.3-rc118.bin",
+      "size": 8192,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+    }
+  },
+  "historical": [
+    {
+      "tag": "metalio-s31-v0.3.3-rc116",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc116.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc116.bin",
+          "size": 5190240,
+          "sha256": "090c38c52a2739bc8889dedc49e9d2f85f3e7bb854d91b4c5a3040ee135abf9e"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc115",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc115.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc115.bin",
+          "size": 5189136,
+          "sha256": "840ac804d491673a50e8cc0eb8720c2005c3ff3fcc530edff292af54ce217ab4"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc114",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc114.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc114.bin",
+          "size": 5157760,
+          "sha256": "2434c8bb7cd36c1760e926a0981fdce52f40962ec2243983bfe98b5c7c401e1e"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc113",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc113.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc113.bin",
+          "size": 5135136,
+          "sha256": "b4666979c71331da8893ff99aef845de0435f452c4489a4c29fe6139f3849539"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc112",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc112.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc112.bin",
+          "size": 5134384,
+          "sha256": "f99c7f67d9a64b919dc457fdd9a69e7e8eaba7dcfa1567b51546b515b790d354"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc111",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc111.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc111.bin",
+          "size": 5128816,
+          "sha256": "a78ad067798190856272b9f3565996130ecfed1918048e87cf94affb2b849bce"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc110",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc110.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc110.bin",
+          "size": 5081040,
+          "sha256": "9f60234af744f5fbef67bd6f23f1287c119d46573f803d568779349607d9902d"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc109",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc109.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc109.bin",
+          "size": 5004960,
+          "sha256": "d5dfc25f624edb7181af893ca036d5eb24d9ef73f4e9bd7110c1d0d57bf9d171"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc108",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc108.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc108.bin",
+          "size": 4993872,
+          "sha256": "936ab26bc025190ce0914a196a007cd996ae6ca2908d3da1f1e984ae9be419b8"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc107",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc107.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc107.bin",
+          "size": 4822512,
+          "sha256": "f6246ad953b988e40578e83f59078fc590f27dd3439685d2cc8b8bd7492934bd"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc106",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc106.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc106.bin",
+          "size": 4735072,
+          "sha256": "e27116c2990b41f2769cbb98729047b9207ff686decd7c263e1ff85922922ac7"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc105",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc105.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc105.bin",
+          "size": 4732400,
+          "sha256": "3570fe10f5962007438b88c83bcc4685db5e7324c2836e54418a6cbe4b9db00d"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc104",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc104.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc104.bin",
+          "size": 4726976,
+          "sha256": "d62c5bbbba99d00398f42e0bb487dfc758a346819dd31a53cec1c96df9748379"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc103",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc103.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc103.bin",
+          "size": 4511648,
+          "sha256": "88d07336787fefa31a168f98ca89d9a78c8f7652673ba55d558568d002c0bcac"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc102",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc102.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc102.bin",
+          "size": 4510880,
+          "sha256": "beb62067ce9a9e822c00cc96b4eaabe295ef18f8a0b124e02366dfbea8dd6808"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc101",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc101.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc101.bin",
+          "size": 4499408,
+          "sha256": "f2739aec5d0a133645feff70b77f1669eb97dfa56625a1cc325328ede4896d7a"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc100",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc100.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc100.bin",
+          "size": 4498208,
+          "sha256": "a2f0ba9ea7235e9433dad8d8de8e2eeb8e5e17fbeabf2ea7c5b6472f3da80df5"
+        }
+      }
+    },
+    {
+      "tag": "metalio-s31-v0.3.3-rc98",
+      "files": {
+        "Metalio-S31-update-0.3.3-rc98.bin": {
+          "asset": "kiikoread-metalio47-0.3.3-rc98.bin",
+          "size": 4499072,
+          "sha256": "d412fa79b1f623cdf387723f9a279db4d3bb9b3ddd54c1cb87b08d074c7b0dbd"
+        }
+      }
+    }
+  ]
+}

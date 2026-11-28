@@ -1,0 +1,418 @@
+{
+  "schema": 1,
+  "releases": [
+    {
+      "version": "0.3.3-rc109",
+      "manifest": "releases/0.3.3-rc109/manifest.json",
+      "bin": "Pico-update-0.3.3-rc109.bin",
+      "source_commit": "cfa8bb5bd41f8b2f4e915c4539c0043ff6fcc72b",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "15e3f5bd1bf0e96f740a16a42e81ca03f1f050bb643a02a64b4a934f81650055"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4193792,
+          "sha256": "e992d026f7c13a9a32217550f2590a8414248e0f02a8b603f39f71267436f7ed"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc109/kiikoread-0.3.3-rc109-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc109/kiikoread-0.3.3-rc109-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc108",
+      "manifest": "releases/0.3.3-rc108/manifest.json",
+      "bin": "Pico-update-0.3.3-rc108.bin",
+      "source_commit": "81e0d871e199c78a0c6fc0ccb53cf0826ccde9ef",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "6327be0c150c02451ae1c10691cf82aaf007f926226f84fa655d2af9e3bf42df"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4171440,
+          "sha256": "61b60317be5c15ddb650ca19266cad281d61607f0d6aa111e7cd333395b8710e"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc108/kiikoread-0.3.3-rc108-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc108/kiikoread-0.3.3-rc108-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc107",
+      "manifest": "releases/0.3.3-rc107/manifest.json",
+      "bin": "Pico-update-0.3.3-rc107.bin",
+      "source_commit": "5a3a8a1cc347a43c44ff4d958b2fcb28e3ef8bb0",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "6327be0c150c02451ae1c10691cf82aaf007f926226f84fa655d2af9e3bf42df"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4133056,
+          "sha256": "4d74d7b5687e621a6b7483834083eea50d7c9f26bd04f54ca39644a209f2b8de"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc107/kiikoread-0.3.3-rc107-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc107/kiikoread-0.3.3-rc107-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc106",
+      "manifest": "releases/0.3.3-rc106/manifest.json",
+      "bin": "Pico-update-0.3.3-rc106.bin",
+      "source_commit": "712f2db594bb80c2db3471b00d24794dfcb07e10",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "6327be0c150c02451ae1c10691cf82aaf007f926226f84fa655d2af9e3bf42df"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4131856,
+          "sha256": "8b47b1f2c69bc75090533da3434c0491493d0e50a8a38bd8d4ef43f85a97a82c"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc106/kiikoread-0.3.3-rc106-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc106/kiikoread-0.3.3-rc106-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc105",
+      "manifest": "releases/0.3.3-rc105/manifest.json",
+      "bin": "Pico-update-0.3.3-rc105.bin",
+      "source_commit": "52a1ba548f4573e6dcd9167298c4f2f8d916dc92",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "6327be0c150c02451ae1c10691cf82aaf007f926226f84fa655d2af9e3bf42df"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4141360,
+          "sha256": "0759b4c162bdbbe9634ba0a4969ed8ed619fcbc96db37bdd477822390a4e9d4f"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc105/kiikoread-0.3.3-rc105-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc105/kiikoread-0.3.3-rc105-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc104",
+      "manifest": "releases/0.3.3-rc104/manifest.json",
+      "bin": "Pico-update-0.3.3-rc104.bin",
+      "source_commit": "ae015054589f10d1d12e78feafc7fe9470d0d547",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "539efd5c3d529f79c69d9d73d1561985667590d915657857a5c22c943d22dc92"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 3659856,
+          "sha256": "281a21ffe26e9dfb4283165146e96896d1da4f6d2516ac4d8e1c5391ae427173"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc104/kiikoread-0.3.3-rc104-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc104/kiikoread-0.3.3-rc104-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc103",
+      "manifest": "releases/0.3.3-rc103/manifest.json",
+      "bin": "Pico-update-0.3.3-rc103.bin",
+      "source_commit": "1d97f2790aea65d3f78800e8d99586736e01c5b8",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "80d6c09e07c52c20b5ba35aab2210b32835a740ac2054291b8f9a32e5089b8e2"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 3648864,
+          "sha256": "08ce0928d78626116fa27019015e5506a35c4edaf717e66720e8c38e3e534edf"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc103/kiikoread-0.3.3-rc103-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc103/kiikoread-0.3.3-rc103-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc102",
+      "manifest": "releases/0.3.3-rc102/manifest.json",
+      "bin": "Pico-update-0.3.3-rc102.bin",
+      "source_commit": "379b5a783b4d28f1ba8d6ec03dadacdbda36e073",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "8206d83f6d1d5f4969572bfb89eab5d1775fe31117fb6b1f76cbbd989b5f66cb"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 3467584,
+          "sha256": "ae141d72793eaf319d64bc7b4f8593494ff4aad1c52d63ffb27ce461101a3c03"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc102/kiikoread-0.3.3-rc102-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc102/kiikoread-0.3.3-rc102-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc101",
+      "manifest": "releases/0.3.3-rc101/manifest.json",
+      "bin": "Pico-update-0.3.3-rc101.bin",
+      "source_commit": "2924877854eb0af19ceedf90f5b8f14060e95ecb",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "4014483513f28cfea0b81c20c16e6ae48a2d8425d06d1bd3b7b730427006741b"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 3384384,
+          "sha256": "a5c1bd0fd9439407d0c396a08e855b26db5e6b1f4000d095f542383749e57478"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc101/kiikoread-0.3.3-rc101-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc101/kiikoread-0.3.3-rc101-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc100",
+      "manifest": "releases/0.3.3-rc100/manifest.json",
+      "bin": "Pico-update-0.3.3-rc100.bin",
+      "source_commit": "6ad301b9d1740d552a5f77701bbb5044e9664fef",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "38dcc27263e5b4bf34875daefc538d06d7ff250667c18d8be2df46ab8e1dcf10"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 3382896,
+          "sha256": "31e0ed2374a1390b7842600f30e3a42ac709fff63d175c4e835712f8629fd4a5"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc100/kiikoread-0.3.3-rc100-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc100/kiikoread-0.3.3-rc100-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc99",
+      "manifest": "releases/0.3.3-rc99/manifest.json",
+      "bin": "Pico-update-0.3.3-rc99.bin",
+      "source_commit": "301224ea3be94da6dcb9cbe9e4bd45bde1748c34",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "37be7b221c48dbb957eb6d8e6481638997099114e6aac0a62670dfeddb5b5367"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4194176,
+          "sha256": "238b62fc2fc562c39de4150894bc6388367be258ea6692a85a5d80a46b30fb81"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc99/kiikoread-0.3.3-rc99-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc99/kiikoread-0.3.3-rc99-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc98",
+      "manifest": "releases/0.3.3-rc98/manifest.json",
+      "bin": "Pico-update-0.3.3-rc98.bin",
+      "source_commit": "c543e2b4a3f3d962a2873ee11c18961a18386f1b",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "c6ea3d1c35fb05780ea3992386024150c9e0df385f7182ecb5ceffed0f3248fa"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4189744,
+          "sha256": "8a9f12c19f0acf73712050b04feb6b77a874a4e020b317331dace591463824ca"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc98/kiikoread-0.3.3-rc98-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc98/kiikoread-0.3.3-rc98-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc97",
+      "manifest": "releases/0.3.3-rc97/manifest.json",
+      "bin": "Pico-update-0.3.3-rc97.bin",
+      "source_commit": "0ae3ef80a3f391bb892248f324cf0835318ddbba",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "856fb19103088cf4aad7ada0f54a96c50e34969318f435b3753159b94b727324"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4173744,
+          "sha256": "163ef3e8b4138fc6b9641aef2f84b112b5b025cf0929a1554cbaa04bde785fca"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc97/kiikoread-0.3.3-rc97-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc97/kiikoread-0.3.3-rc97-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc96",
+      "manifest": "releases/0.3.3-rc96/manifest.json",
+      "bin": "Pico-update-0.3.3-rc96.bin",
+      "source_commit": "7c6637204731cdff4cd48f821f6921a296133ed0",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "856fb19103088cf4aad7ada0f54a96c50e34969318f435b3753159b94b727324"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4173392,
+          "sha256": "e0eaa966bd3cea3a03ee83fa6f310febf2a96186758dbba9367468714c1c1e0a"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc96/kiikoread-0.3.3-rc96-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/v0.3.3-rc96/kiikoread-0.3.3-rc96-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc86",
+      "manifest": "releases/0.3.3-rc86/manifest.json",
+      "bin": "Pico-update-0.3.3-rc86.bin",
+      "source_commit": "b962d44f6e3790baf386b4a805472ab48954d38d",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "9a4f6e899642ba624ea6a7cb9cac08a91cd8396f047421a2726670b944b96499"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 4060384,
+          "sha256": "9db2ecb858dffbc2dbde93794c7aed9450eeb47ba7e6e556bd9bcd070e34cd62"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      }
+    },
+    {
+      "version": "0.3.3-rc85",
+      "manifest": "releases/0.3.3-rc85/manifest.json",
+      "bin": "Pico-update-0.3.3-rc85.bin",
+      "source_commit": "41348894d42c0b5b0f8a783415424c207224052c",
+      "files": {
+        "bootloader.bin": {
+          "size": 21232,
+          "sha256": "9a4f6e899642ba624ea6a7cb9cac08a91cd8396f047421a2726670b944b96499"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "edba9d92e5fc51c706c12f4b4a5d5d23728ba8fb0fbc00be654f1eccef404bda"
+        },
+        "firmware.bin": {
+          "size": 3765536,
+          "sha256": "ff2042190827cd0f89a0c3b135ad57f76feb17f3afb0e7b14f7fc93d76c76636"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      }
+    }
+  ],
+  "previous_version": "0.3.3-rc109"
+}

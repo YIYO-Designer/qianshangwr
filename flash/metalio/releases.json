@@ -1,0 +1,474 @@
+{
+  "schema": 1,
+  "previous_version": "0.3.3-rc116",
+  "releases": [
+    {
+      "version": "0.3.3-rc116",
+      "manifest": "metalio/releases/0.3.3-rc116/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc116.bin",
+      "source_commit": "fe62ecf3759065c01690d730b049ec9937c33026",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "5ba09668dcbab2e53fa045f592460270cbd16bc516941609f8bbab26d41d7735"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 5190240,
+          "sha256": "090c38c52a2739bc8889dedc49e9d2f85f3e7bb854d91b4c5a3040ee135abf9e"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc116/kiikoread-metalio47-0.3.3-rc116-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc116/kiikoread-metalio47-0.3.3-rc116-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc115",
+      "manifest": "metalio/releases/0.3.3-rc115/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc115.bin",
+      "source_commit": "cfa8bb5bd41f8b2f4e915c4539c0043ff6fcc72b",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "5ba09668dcbab2e53fa045f592460270cbd16bc516941609f8bbab26d41d7735"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 5189136,
+          "sha256": "840ac804d491673a50e8cc0eb8720c2005c3ff3fcc530edff292af54ce217ab4"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc115/kiikoread-metalio47-0.3.3-rc115-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc115/kiikoread-metalio47-0.3.3-rc115-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc114",
+      "manifest": "metalio/releases/0.3.3-rc114/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc114.bin",
+      "source_commit": "81e0d871e199c78a0c6fc0ccb53cf0826ccde9ef",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "4113dfc7af687c28f9717a26b429acdbde6a418c2746988a16a8ef723d83513a"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 5157760,
+          "sha256": "2434c8bb7cd36c1760e926a0981fdce52f40962ec2243983bfe98b5c7c401e1e"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc114/kiikoread-metalio47-0.3.3-rc114-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc114/kiikoread-metalio47-0.3.3-rc114-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc113",
+      "manifest": "metalio/releases/0.3.3-rc113/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc113.bin",
+      "source_commit": "5afa32a500aa0496c92abf6d78a1c158dc3ad7ac",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "4113dfc7af687c28f9717a26b429acdbde6a418c2746988a16a8ef723d83513a"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 5135136,
+          "sha256": "b4666979c71331da8893ff99aef845de0435f452c4489a4c29fe6139f3849539"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc113/kiikoread-metalio47-0.3.3-rc113-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc113/kiikoread-metalio47-0.3.3-rc113-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc112",
+      "manifest": "metalio/releases/0.3.3-rc112/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc112.bin",
+      "source_commit": "5a3a8a1cc347a43c44ff4d958b2fcb28e3ef8bb0",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "4113dfc7af687c28f9717a26b429acdbde6a418c2746988a16a8ef723d83513a"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 5134384,
+          "sha256": "f99c7f67d9a64b919dc457fdd9a69e7e8eaba7dcfa1567b51546b515b790d354"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc112/kiikoread-metalio47-0.3.3-rc112-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc112/kiikoread-metalio47-0.3.3-rc112-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc111",
+      "manifest": "metalio/releases/0.3.3-rc111/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc111.bin",
+      "source_commit": "712f2db594bb80c2db3471b00d24794dfcb07e10",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "4113dfc7af687c28f9717a26b429acdbde6a418c2746988a16a8ef723d83513a"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 5128816,
+          "sha256": "a78ad067798190856272b9f3565996130ecfed1918048e87cf94affb2b849bce"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc111/kiikoread-metalio47-0.3.3-rc111-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc111/kiikoread-metalio47-0.3.3-rc111-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc110",
+      "manifest": "metalio/releases/0.3.3-rc110/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc110.bin",
+      "source_commit": "52a1ba548f4573e6dcd9167298c4f2f8d916dc92",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "4113dfc7af687c28f9717a26b429acdbde6a418c2746988a16a8ef723d83513a"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 5081040,
+          "sha256": "9f60234af744f5fbef67bd6f23f1287c119d46573f803d568779349607d9902d"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc110/kiikoread-metalio47-0.3.3-rc110-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc110/kiikoread-metalio47-0.3.3-rc110-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc109",
+      "manifest": "metalio/releases/0.3.3-rc109/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc109.bin",
+      "source_commit": "ae015054589f10d1d12e78feafc7fe9470d0d547",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "e7624055ba9f878d51b85fa093014a72561b4748554e848afd301ca9a5a1a9ab"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 5004960,
+          "sha256": "d5dfc25f624edb7181af893ca036d5eb24d9ef73f4e9bd7110c1d0d57bf9d171"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc109/kiikoread-metalio47-0.3.3-rc109-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc109/kiikoread-metalio47-0.3.3-rc109-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc108",
+      "manifest": "metalio/releases/0.3.3-rc108/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc108.bin",
+      "source_commit": "1d97f2790aea65d3f78800e8d99586736e01c5b8",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "2d161fdceb299636839bc441182d0cf09d9998b0e5b2af2c18db6d53edfc7cfd"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4993872,
+          "sha256": "936ab26bc025190ce0914a196a007cd996ae6ca2908d3da1f1e984ae9be419b8"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc108/kiikoread-metalio47-0.3.3-rc108-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc108/kiikoread-metalio47-0.3.3-rc108-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc107",
+      "manifest": "metalio/releases/0.3.3-rc107/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc107.bin",
+      "source_commit": "5e80a83dc3f7de71c9a03ec9170a47d3eb419e5d",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "ad0634cd54c6ac4679de12531cca52c325f318515fdad83c6ddb85dc95de9375"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4822512,
+          "sha256": "f6246ad953b988e40578e83f59078fc590f27dd3439685d2cc8b8bd7492934bd"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc107/kiikoread-metalio47-0.3.3-rc107-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc107/kiikoread-metalio47-0.3.3-rc107-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc106",
+      "manifest": "metalio/releases/0.3.3-rc106/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc106.bin",
+      "source_commit": "29fd646aabedc02de6aab5ee1f10c24667fb06e2",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "dbdc70fcab710456201a35d933a9b7a84c28c5391cd3abcebd3eacfd1e66d2cc"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4735072,
+          "sha256": "e27116c2990b41f2769cbb98729047b9207ff686decd7c263e1ff85922922ac7"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc106/kiikoread-metalio47-0.3.3-rc106-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc106/kiikoread-metalio47-0.3.3-rc106-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc105",
+      "manifest": "metalio/releases/0.3.3-rc105/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc105.bin",
+      "source_commit": "d2557c72066545bc96b7f79a46108afe2c096ce3",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "b8422f1739581f71a16ea021461099dcac6f0837dd09c8c18f9563477c389caa"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4732400,
+          "sha256": "3570fe10f5962007438b88c83bcc4685db5e7324c2836e54418a6cbe4b9db00d"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc105/kiikoread-metalio47-0.3.3-rc105-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc105/kiikoread-metalio47-0.3.3-rc105-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc104",
+      "manifest": "metalio/releases/0.3.3-rc104/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc104.bin",
+      "source_commit": "675af7351c5052506e6eefea621d7c15e2569530",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "b10dcd1d67c5f7724d9848059b2847a1810402a84f476126684fed95b453016c"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4726976,
+          "sha256": "d62c5bbbba99d00398f42e0bb487dfc758a346819dd31a53cec1c96df9748379"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc104/kiikoread-metalio47-0.3.3-rc104-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc104/kiikoread-metalio47-0.3.3-rc104-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc103",
+      "manifest": "metalio/releases/0.3.3-rc103/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc103.bin",
+      "source_commit": "62463879d068eab4520804e5dfe1536e470805fb",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "f3477d2ad33af37c3beb7224a6722c149c37df528c42c81947637ce9625da55c"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4511648,
+          "sha256": "88d07336787fefa31a168f98ca89d9a78c8f7652673ba55d558568d002c0bcac"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc103/kiikoread-metalio47-0.3.3-rc103-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc103/kiikoread-metalio47-0.3.3-rc103-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc102",
+      "manifest": "metalio/releases/0.3.3-rc102/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc102.bin",
+      "source_commit": "f3ff3d8379cdf9051e78f1df5d18064be6c0ee51",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "847a523a16921aa523d7ebd69ba414a4325c1081bfa24419e23e071e9756e323"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4510880,
+          "sha256": "beb62067ce9a9e822c00cc96b4eaabe295ef18f8a0b124e02366dfbea8dd6808"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc102/kiikoread-metalio47-0.3.3-rc102-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc102/kiikoread-metalio47-0.3.3-rc102-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc101",
+      "manifest": "metalio/releases/0.3.3-rc101/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc101.bin",
+      "source_commit": "2c4c14beaf68f8a068fa10a0a8e0f3fe47e9e04e",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "847a523a16921aa523d7ebd69ba414a4325c1081bfa24419e23e071e9756e323"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4499408,
+          "sha256": "f2739aec5d0a133645feff70b77f1669eb97dfa56625a1cc325328ede4896d7a"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc101/kiikoread-metalio47-0.3.3-rc101-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc101/kiikoread-metalio47-0.3.3-rc101-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc100",
+      "manifest": "metalio/releases/0.3.3-rc100/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc100.bin",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "23d087cf202a768b5fc6c951f9c7de1848481ff6f1dc30cb9d804b84c192b183"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4498208,
+          "sha256": "a2f0ba9ea7235e9433dad8d8de8e2eeb8e5e17fbeabf2ea7c5b6472f3da80df5"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "source_commit": "029ba503c3d2411bb617bb9b8347463f38e8b40a",
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc100/kiikoread-metalio47-0.3.3-rc100-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc100/kiikoread-metalio47-0.3.3-rc100-TF.zip"
+    },
+    {
+      "version": "0.3.3-rc98",
+      "manifest": "metalio/releases/0.3.3-rc98/manifest.json",
+      "bin": "Metalio-S31-update-0.3.3-rc98.bin",
+      "files": {
+        "bootloader.bin": {
+          "size": 22448,
+          "sha256": "f9046a43ff1d93cee2b3eca50e490208f88928e1028ba8e60148b107bae00071"
+        },
+        "partitions.bin": {
+          "size": 3072,
+          "sha256": "6a5500c826a7957e06233d2a580e8378106ce88a31db2857ccb5333a3c5f84bc"
+        },
+        "firmware.bin": {
+          "size": 4499072,
+          "sha256": "d412fa79b1f623cdf387723f9a279db4d3bb9b3ddd54c1cb87b08d074c7b0dbd"
+        },
+        "ota_data_initial.bin": {
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        }
+      },
+      "source_commit": "688b08ee631f167f568e8ea5085c0cf023c27433",
+      "usb_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc98/kiikoread-metalio47-0.3.3-rc98-USB.zip",
+      "tf_package_url": "https://github.com/wegooo-cell/read-pico-reader/releases/download/metalio-s31-v0.3.3-rc98/kiikoread-metalio47-0.3.3-rc98-TF.zip"
+    }
+  ]
+}
