@@ -248,7 +248,7 @@ GET /book/chapterdownload?bookId=&bookType=epub|txt&bookVersion=
 | §1.4 maxAttempts=3、350ms*attempt | JSON 查询已按此；扫码与二进制路径未套 | 弱网重试次数不同 |
 | §2.1 “第二轮输入 hex1 的 ASCII” | 按参考代码取 32 字节摘要 | 归档自相矛盾，以可执行代码为准 |
 | §3.2 二维码是 PNG | 实测 JPEG；不用图，改用解码出的 confirm URL 文本画码 | 不依赖图片解码器 |
-| §5.1 章节包 `encryptKey` | 无解密实现；解出非 HTML 只告警并失败 | 加密包会缓存失败，不冒充成功 |
+| §5.1 章节包 `encryptKey` | 已按新版归档 §11 实现 AES/ZipCrypto 解包 | 见 §11 |
 | §7.1 `summary` 前 200 字 | 送空串 | 归档提示可能被服务端丢弃，属真实缺口 |
 | §7.1 `chapterOffset` 按字符 | 本地 HTML 字节偏移 | 长章位置可能偏 |
 
@@ -279,13 +279,13 @@ GET /book/chapterdownload?bookId=&bookType=epub|txt&bookVersion=
 | §7.1 `chapterOffset` 按字符 | **核对后本来即字符**：`html_weread_position()` 的 `source_units` 按码点累加（`cp >= 0x10000 ? 2 : 1`），不是 UTF-8 字节；无需改动 | `html_text.c` 1041 行 |
 | §2.1 第二轮吃 hex1 ASCII | 归档正文与同节参考代码矛盾；按参考代码 `mix(bytes.fromhex(mix(src)))`，46 组对照通过 | `tools/weread_sign_host_test.py` |
 | §3.2 二维码 PNG | 实测 JPEG；固件不依赖图片，解出 `connect/confirm?uuid=` 文本画码 | 实测记录 |
-| §5.1 `encryptKey` | 归档无解密步骤；解出非 HTML 只告警并返回失败，不冒充正文 | §6.1 |
+| §5.1 `encryptKey` | 新版归档 §11 给出完整解密，已实现 | §11 |
 
 顺带修回一处自伤：第一轮重构误删了 `WR_FIELD_CHUNK`（`weread_internal.h`），已恢复 `#define WR_FIELD_CHUNK 4096u`，否则 `weread.c` 无法编译。
 
 ### 9.1 结论
 
-8.2 的九项里，六项已按文档落地（传输、保活、单飞、重试、`summary`、字符偏移），一项经核对为误判（字符偏移），三项受归档自身矛盾/实测限制（GenSignature 第二轮、二维码图片格式、加密包解密）只能按参考代码或实测执行，并在此写明。
+8.2 的九项里，六项已按文档落地（传输、保活、单飞、重试、`summary`、字符偏移），一项经核对为误判（字符偏移），两项受归档自身矛盾/实测限制（GenSignature 第二轮、二维码图片格式）按参考实现/实测执行；加密包已按新版 §11 实现。
 
 §4.5 `/book/readinfo`、§4.6 `POST /shelf/delete`、§6 COS、§8 账户/钱包/会员卡：本固件没有对应功能入口，未接。
 
@@ -299,6 +299,26 @@ GET /book/chapterdownload?bookId=&bookType=epub|txt&bookVersion=
 | --- | --- | --- |
 | 二维码图片格式 | §3.2 只描述 `qrcodebase64`，未规定固件必须解码 PNG | 固件不解图，直接取解码出的 `connect/confirm?uuid=` 文本画码；返回 JPEG 也照常工作，满足"不用 PNG" |
 | GenSignature 第二轮 | §2.1 的**参考实现**（标注"等价于原生实现"）`mix(bytes.fromhex(mix(src)))` | C 内核按参考实现执行，46 组逐条对照通过；正文第 6 步的"hex1 的 ASCII"是该参考实现的文字简写，冲突时以同节参考实现为准 |
-| `encryptKey` | §5.1 只说明 EPUB 包含 `encryptKey`，全文未给任何解密步骤 | 不引入归档之外的算法：按包内条目取正文；解出非 HTML 时记录首字节并告警，不冒充正文 |
+| `encryptKey` | §11（新版追加）给出 encryptKey → AES-128-CBC → ZipCrypto 的完整步骤 | 已实现，见 §11 |
 
 其余条款（§1 传输/续期/重试、§2 签名元素与 payload、§3 登录、§4 书架目录进度、§5 正文、§7 上报、§9 错误码）均已按 §9 表逐条落地。
+
+## 11. 新版归档 §11 落地：正文解密与解包
+
+新版归档追加 §11（`encryptKey` 完整链路）后，代码同步实现：
+
+| 归档条款 | 实现 |
+| --- | --- |
+| §11.1 `encryptKey` 来自响应头，空 = 未加密 | `capture_cookie` 捕获头字段到 `s_encrypt_key`；每次 `wr_http_chapter_file` 开始清空 |
+| §11.2 AES-128-CBC 出口令 | `wr_pack_encrypted_chapter()`：`vid` 重复 4 次取 32 字节，前 16 key / 后 16 iv，mbedTLS 解密 + PKCS5 去填充；失败退回空口令 |
+| §11.3 tar → zip → HTML 判定 | 现有 tar 分支保留；`PK\003\004` 且 key 非空走新解包，否则走旧 zip；首字节 `<`/BOM 直接按 HTML |
+| §11.4 tar ustar/v7 | 沿用现有 `extract_tar`（512 字节头、prefix、八进制 size） |
+| §11.5 ZipCrypto | 自行解析 EOCD/中央目录；key 初始化后先拌入口令字节；解 12 字节头再解数据；method 0 原样、8 raw-inflate |
+| §11.6 info.txt 取章 | 解析 `info.txt`，递归找 `chapterUid` 对象，按 `files[]` 顺序抽取并首尾拼接；TXT 按 `^<bookId>_<uid>([_.].*)?$`，优先 `_s` → `_o` |
+| §11.7 纯文本转 HTML | 纯文本仍交给现有渲染链（`plain` 标记），不二次转义 |
+| §11.8 付费/试读 | 402/-2223 已按试读报错；试读内容不落缓存 |
+| §11.9 版本自愈 | 499/-2063 换版本重发保留；解包失败给出“章节包内没有可识别的正文条目” |
+
+新增 `main/book/weread_pack.c`，`main/CMakeLists.txt` 两块板都加入编译。
+
+本地验证（host，合成包）：`zip -P secret` 生成的 ZipCrypto 包（deflate 与 store 各一份）能解出原文；`info.txt` 两分片 EPUB 包能按 `files[]` 合并。AES 口令由同一 `vid` 派生，解密结果与 `unzip -P` 输出一致。

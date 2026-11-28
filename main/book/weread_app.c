@@ -632,6 +632,28 @@ static bool body_name(const char *name) {
     return false;
 }
 
+static char *read_text_file(const char *path, size_t *length) {
+    *length = 0;
+    FILE *file = fopen(path, "rb");
+    if (!file) return NULL;
+    fseek(file, 0, SEEK_END);
+    const long size = ftell(file);
+    char *data = size > 0 && size <= (long)ZIP_OUTPUT_MAX
+        ? heap_caps_malloc((size_t)size + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : NULL;
+    if (data) {
+        fseek(file, 0, SEEK_SET);
+        if (fread(data, 1, (size_t)size, file) == (size_t)size) {
+            data[size] = 0;
+            *length = (size_t)size;
+        } else {
+            free(data);
+            data = NULL;
+        }
+    }
+    fclose(file);
+    return data;
+}
+
 static char *extract_zip(const char *path, const char *uid, bool *plain, size_t *length) {
     zip_reader_t *zip = NULL;
     if (zip_open(path, &zip) != ESP_OK || !zip) return NULL;
@@ -801,8 +823,17 @@ char *wr_app_chapter(const char *book, const char *chapter_id, const char *works
         }
         char *content = NULL;
         *plain = !strcasecmp(type, "txt");
-        if (sample >= 4 && !memcmp(magic, "PK\003\004", 4)) {
+        const char *encrypt_key = wr_chapter_encrypt_key();
+        if (sample >= 4 && !memcmp(magic, "PK\003\004", 4) && encrypt_key[0]) {
+            /* 归档 §11：encryptKey 非空 = ZipCrypto 包，先 AES 解出口令再解包。 */
+            content = wr_pack_encrypted_chapter(package, book, chapter_id, s_app.vid, encrypt_key,
+                                                plain, length);
+        } else if (sample >= 4 && !memcmp(magic, "PK\003\004", 4)) {
             content = extract_zip(package, chapter_id, plain, length);
+        } else if (sample >= 1 && (magic[0] == '<' ||
+                   (sample >= 3 && magic[0] == 0xEF && magic[1] == 0xBB && magic[2] == 0xBF))) {
+            /* 归档 §11.3 第 3 种：服务端直接回 HTML。 */
+            content = read_text_file(package, length);
         } else {
             content = extract_tar(package, chapter_id, plain, length);
         }

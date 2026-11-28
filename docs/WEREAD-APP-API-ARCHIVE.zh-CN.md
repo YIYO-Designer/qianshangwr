@@ -1015,3 +1015,454 @@ GET /friend/ranking?mine=1&synckey=0
 11. `/shelf/delete` 三个数组必须存在（可为空）。
 12. 金额字段用小数类型（`Double` / `BigDecimal` / `float`），不要 `int`。
 13. `/user/profile` 必须带 `=1` 开关，否则只有 4 个字段。
+
+---
+
+## 11. 正文解密与解包（完整）
+
+### 11.1 拿到响应后的第一步
+
+```text
+raw = GET /book/chapterdownload 的响应字节
+if raw 是 gzip（1f 8b 开头）→ GZIPInputStream 解一层，得到 raw
+```
+
+`encryptKey` 来自响应头（不是 body 字段），为空表示未加密包。
+
+### 11.2 encryptKey → zip 口令（AES-128-CBC）
+
+```text
+rawKey   = (vid 字符串重复 4 次).toByteArray(UTF-8)
+key      = rawKey[0..15]       // 16 字节
+iv       = rawKey[16..31]      // 16 字节
+plain    = AES-128-CBC-PKCS5 解密 ( Base64.decode(encryptKey 中 "\/" 替换为 "/") , key , iv )
+password = new String(plain, UTF-8)     // 这个 password 是 zip 的 ZipCrypto 口令
+```
+
+要点：
+
+- 用的是**用户 vid**，不是 deviceId、不是 guest_token；vid 变了口令就错。
+- `vid.repeat(4)` 至少要 32 字节，所以 vid 长度 ≥ 8 位都能成立；短于 8 位要按原逻辑重复 4 次后仍取前 32 字节（越界会崩，App 里 vid 都够长）。
+- 解密失败返回 null，此时按空口令试解（未加密 zip 仍然可读）。
+
+### 11.3 包类型判定顺序（三种都可能出现）
+
+```text
+1) tar：readTar(raw)               → 有内容就当作 tar
+2) zip：raw[0]=='P' && raw[1]=='K' → unzip(raw, password)
+3) 直接是 HTML：文本 trimStart 后以 "<" 开头 → 原样当正文
+```
+
+注意顺序：先 tar 再 zip，因为网文的 tar 包名不带 `PK`，而 epub 一定是 zip；网文偶尔下发 ZIP（`info.txt` + `<bookId>_<uid>_o`），第 2 步能覆盖。
+
+### 11.4 tar 读取器（兼容 ustar 与 v7）
+
+```text
+每条 512 字节头：
+  name       = [0,100)     去尾部 \0 与空格
+  mode       = [100,108)   八进制（用于 v7 判定）
+  size       = [124,136)   八进制
+  prefix     = [345,500)   ustar 长文件名前缀
+  fullName   = prefix 非空 ? prefix + "/" + name : name，再去掉前导 "./"
+  dataStart  = 头偏移 + 512
+  下一头位置 = dataStart + ((size + 511) / 512) * 512
+```
+
+- 没有 `ustar` 魔数时按 v7 处理：首条必须 `name` 非空且 `mode` 能按八进制解析，否则判定不是 tar。
+- 名字以 `/` 结尾是目录，跳过；`size == 0` 也跳过。
+- 最多 512 个条目（防恶意包死循环）。
+- 解析失败/为空返回 null。
+
+### 11.5 zip 读取器（支持 ZipCrypto）
+
+`java.util.zip` 不认加密项，所以自己走中央目录：
+
+```text
+1) 从尾部向前找 EOCD 魔数 0x06054b50（最多回退 65535 字节）
+2) count = EOCD+10 的条目数；offset = EOCD+16 的中央目录起点
+3) 逐条读中央目录项（签名 0x02014b50）：
+   flags[8]、method[10]、compressedSize[20]、nameLen[28]、extraLen[30]、
+   commentLen[32]、localOffset[42]、name[46..]
+4) 由 localOffset 读本地头：dataStart = localOffset + 30 + nameLen + extraLen
+5) flags & 1 != 0 → ZipCrypto：
+   - 用口令初始化 key0=0x12345678 / key1=0x23456789 / key2=0x34567890
+   - CRC32 表多项式 0xEDB88320
+   - update: k0=crc32(k0,b); k1=(k1+(k0&0xff))*134775813+1; k2=crc32(k2,k1>>>24)
+   - decryptByte: temp=((k2|2)&0xffff); ((temp*(temp^1))>>>8)&0xff
+   - 先解 12 字节加密头（丢弃），再解 compressedSize-12 得到 payload
+6) method 0 = store 原样；method 8 = Inflater(true) 解压
+7) 目录项（名字以 / 结尾）忽略；其余放进 map<name, bytes>
+```
+
+### 11.6 包内取章
+
+两种书的包结构不同，统一用 `packageChapter(files, bookId, chapterUid)`：
+
+```text
+info = files["info.txt"] 或第一个以 info.txt 结尾的条目
+chapterFiles = info 中 chapterUid 对应的 files[] 列表
+```
+
+| 类型 | info.txt 内容 | 取章方式 |
+|---|---|---|
+| EPUB | `ChapterList`，每章有 `files[]` 分片 | 按 `files[]` 顺序取每个分片，字节直接首尾拼接（`merge`），拼接结果 > 8 字节就算成功 |
+| TXT/网文 | `ChapterInfoTxtList`，`chapters[]` 含 `chapterUid` / `paid` | 条目名匹配 `^<bookId>_<uid>([_.].*)?$`，优先 `_s`（简体）→ `_o`（原文）→ 目录里唯一文件 |
+
+细节：
+
+- `info.txt` 可能带 BOM（`\uFEFF`），解析前 `removePrefix("\uFEFF").trimStart()`。
+- 章节数组可能叫 `chapters` 也可能叫 `data`，两个都试。
+- 分片缺失时返回 null，外层会打 `epub 分片缺失 + files 列表`。
+- 找不到本章且 `info` 里 `paid=true` → 返回 `Parsed(notPurchased = true)`，不当作错误。
+- 都没有 → 返回 null，外层打 `包里没有本章 + 前 8 个候选条目名`。
+
+### 11.7 纯文本 → HTML
+
+```text
+text = String(bytes, UTF-8).removePrefix("\uFEFF")
+如果 text 已含 <p / <div / <body（忽略大小写）→ 原样返回
+否则按行转：每行 trim 后包 <p>...</p>，空行丢弃，再套 <html><body>...
+转义：& → &amp;、< → &lt;、> → &gt;
+```
+
+### 11.8 付费 / 试读
+
+| 情况 | 判定 | 展示 |
+|---|---|---|
+| HTTP 402 | 付费 | 试读 |
+| body `errcode == -2223` | `NeedPayException` | 试读 |
+| 包内 `paid=true` 且取不到正文 | 未购买 | “当前章节没购买” |
+| `info.summary` 有内容 | 试读片段 | 按行转 HTML |
+| 响应 HTML 里 `<` 开头 | 正常正文 | — |
+
+试读内容**不写入本地缓存**：用户购买后再读会重新请求，不能把试读文本固化。
+
+### 11.9 版本自愈（正文 499 / -2063）
+
+```text
+1) 完整 URL 请求
+2) 失败且 errcode ∈ {499, -2063}：
+   info.bookVersion（或顶层 bookVersion）就是正确版本 → 写回缓存 → 重发
+   最多自愈 2 轮（服务端版本会在两个值之间来回跳）
+3) 仍失败 → 精简 URL（只带 bookId/bookType/bookVersion/chapters/pf/pfkey）
+4) 仍失败 → 打一条 `正文请求失败`，带 lite code / version / type / body 前 200 字
+5) 200 但解不出正文 → 打 `解不出正文`（head 前 8 字节 hex + body 前 200 字），
+   若 body 里还能读出 -2063 的版本号，按 2) 再试一次
+```
+
+---
+
+## 12. 备份链路（完整）
+
+### 12.1 备份文件格式（上传到微读的那份 txt）
+
+```text
+LEGADO-EINK-BACKUP
+VERSION:1
+ENCODING:base64
+TIME:<秒级时间戳>
+BYTES:<zip 字节数>
+MD5:<zip 的 md5 hex>
+DATA
+<整段 base64，一行到底，不折行>
+```
+
+- 之所以不折行：微读导入 txt 按换行切章，折行会切出几千章，恢复要逐章拉，极慢。
+- 老格式是明文，`%LT%` / `%GT%` 是尖括号占位，读到旧备份时替换回 `<` `>`。
+- 文件名固定 `阅读E-ink_<秒级时间戳>.txt`，书名 = 去掉扩展名的文件名，恢复时按前缀 + 时间戳取最新。
+
+### 12.2 上传顺序
+
+```text
+1) 生成本地 backup zip
+2) buildPayload：头部 + base64（一行）
+3) GET /cos/getcredential?name=<URL 编码后的文件名>
+4) PUT COS（见 2.5 签名；host 兜底 region → accelerate → ap-shanghai → ap-guangzhou）
+5) GET /cos/notify?name=<name>&path=<ObjectName>&cancel=false
+   第 1 次等 0.8s，之后每 3s，最多 12 次；status=1 或返回 bookId 即成功
+6) 成功后 GET /book/info?bookId=<CB_…> 确认入库
+7) 删除历史旧备份：GET /shelf/sync?synckey=0 求差集 → POST /shelf/delete
+```
+
+### 12.3 策略
+
+- 微读书架里**永远只保留最新一份**「阅读E-ink_」备份；上传失败一本都不删。
+- 不碰本机书架同步；无手动清理入口。
+- 上限 50 份时抛 `BackupLimitException`，提示用户去微读删书。
+- 恢复：从最新备份书名取 `bookId`，读回 txt → 校验 `BYTES` 与 `MD5` → base64 解码 → 解 zip → 导回本地库。
+
+---
+
+## 13. 时长上报链路（完整）
+
+### 13.1 触发点（阅读页 `ReadBookActivity`）
+
+```text
+initReadTimer → 每 60s 心跳 saveReadRecord()
+saveReadRecord：spendTime = now - lastRecordTime，< 10s 直接丢弃
+翻页（onTurnPage）：saveReadRecord(5000ms, pageAdvance = true)
+  停留 ≥ 5s 才结算，只进聚合队列，不立刻发
+退出（stopReadTimer）：saveReadRecord(5000ms, flush = true) → flushPending() 立刻发
+```
+
+### 13.2 聚合与限流
+
+```text
+WeReadReporter.onReadTime 累计 pendingSeconds
+发送前置条件：now - lastSendAt >= 60s
+按小时切片：hours[] 每项 {startOfHour, readingTime, timeZone, ttsTime}
+本地 hour 累计存 weread_state 的 hour_<bookId>_<小时起点>，只保留最近 3 小时
+```
+
+### 13.3 单次上报内容
+
+- `readingTime` = 本次聚合秒数；`hours[]` 里是该小时的累计（含之前未发成功的部分）。
+- `summary` = 当前页正文前 200 字（服务端校验，缺失容易被静默丢弃）。
+- `bookVersion` 必须存在，否则直接 `SendResult.FAIL`（日志：`上报缺 bookVersion`）。
+- 签名见 2.1 / 2.3；`timestamp` 秒。
+
+### 13.4 成功判定与失败处理
+
+```text
+OK   : body.succ == 1  或  body.synckey > 0
+EXPIRED: HTTP 401/403 或 errcode ∈ {-2001, -2012, -2013} → 续期后重发
+FAIL : 其它；打 `时长被丢弃` + 服务端原文 + 请求累计秒 + bookId
+```
+
+被丢弃时本地小时累计不回滚，下次聚合会带上，避免丢时长。
+
+---
+
+## 14. 导入挂载（完整）
+
+```text
+书架 /shelf/sync 全量 →
+  for 每本：1 次 /book/chapterInfos 建目录（章节 url = chapterUid）→
+            预缓存前 5 章正文 →
+            其余章节读到时按需抓（WeReadChapterFetcher）
+```
+
+| 项 | 值 |
+|---|---|
+| 分组名 | `微信` |
+| bookUrl 格式 | `weread://<bookId>` |
+| 并发 | 4 本书同时挂载，每本内部章节串行 |
+| 预缓存 | 5 章 |
+| 失败重试 | 最多 5 次，跑完自动补一轮，也可手动「重试失败」 |
+| 限速 | 全局 18 req/s，恢复 6 并发 |
+| 同名处理 | 本地书架已有同名书则跳过不改动 |
+| 目录保护 | 接口只回 N 章少于本地 / 目录为空 → 保留原目录，绝不清空 |
+
+老书兼容：`chapter.url` 可能是章序号（81）而非 `chapterUid`（2036081），取章前用目录缓存核对，`url` 不在 uid 集合里就按 `index` 换成真 uid（日志：`章节 uid 修正`）。
+
+---
+
+## 15. 进度同步（完整）
+
+```text
+进 App（MainActivity）：WeReadSync.onEnterApp
+  节流 APP_ENTER_THROTTLE_MS（30 秒）→ 续期 ensureAlive →
+  强制 /shelf/sync → 有新书则自动导入 → 拉最近阅读书的云端进度
+  → 云端章序比本地靠后则提示“已同步到第 N 章”
+
+进阅读页（ReadBookActivity）：WeReadSync.onEnterRead
+  拉 /book/getprogress → 章号对应的本地章 → 跳章
+
+退出阅读页：上报 flush（见 13.1）
+```
+
+云端进度字段：`chapterUid` / `chapterIdx` / `offset` / `progress` / `updateTime`（秒）。
+
+---
+
+## 16. 账户数据取值（完整）
+
+| 展示项 | 主来源 | 兜底 | 格式 |
+|---|---|---|---|
+| 昵称 | `user/profile.name` | `friend/ranking` 中 userVid 匹配的 `user.name` → 登录响应 `name` | `微信读书 • 昵称`，全空显示 `微信读书` |
+| 累计阅读 | `totalReadingTime` | `readdata/detail?mode=overall` 的 `readTimes` 求和 → 本地 `weread_total_seconds` | `X 小时 Y 分` |
+| 本周阅读 | `weekly/exchange.readingTime` | `readdata/detail?mode=weekly` 求和 | `readingDay=0` 且 0 秒显示 `—` |
+| 书币 | `balance > 0 ? balance : peerBalance` | — | 保留两位小数，去尾零 |
+| 赠币 | `giftBalance > 0 ? giftBalance : peerGiftBalance` | — | 同上 |
+| 会员 | `expiredTime` / `remainTime` | `expired=1` 或已过期 → `未开通会员` | `会员 剩 N 天` / `会员 永久` |
+| 体验卡 | `hintsForRecharge.buttonSubtitle` 含“体验卡/试用/体验” 或 `totalFreeReadDay > 0` | — | `体验卡 剩 N 天` |
+
+天数：`(end - now) / 86_400_000` 向下取整（与 App 实机一致，8.18 天显示 8 天）。
+
+---
+
+## 17. 本地数据与清理
+
+| prefs | 键 | 内容 | 清理 |
+|---|---|---|---|
+| `weread_session` | vid / accessToken / refreshToken / updatedAt / guestToken / nickname | 登录态 | token 过期只标记，不删 |
+| `weread_session` | `weread_total_seconds` | 本地累计秒（兜底） | 不自动清 |
+| `weread_device` | deviceId / installId | 设备身份 | **永不重置** |
+| `weread_shelf` | books / time / toc_* / version_* / format_* / shell_* / sync_position | 书架与目录缓存 | 重置伪装时清 |
+| `weread_state` | `hour_<bookId>_<小时起点>` | 每小时上报累计 | 只留 3 小时 |
+| `wereadBackup` | list | 备份记录 | 最多 8 条 |
+| `weread_report` | enabled | 是否上报 | 恒 true |
+
+限速与并发：正文 18 req/s；恢复流程 6 并发；上报聚合窗口 60s；续期提前 90 分钟。
+
+---
+
+## 18. 日志（84 条）
+
+完整明细见同目录 `日志清单.md`。归档只记原则：
+
+- 留：会改变行为的失败（续期、降级、丢弃、跳过）、带服务端原文的错误体、数据异常（格式/缺字段/空目录/解包失败）。
+- 删：成功路径（响应体、命中、入账、已同步）、同因重复、UI 已有反馈。
+- 当前分布：鉴权 10、网络 2、账户 4、书架目录 7、正文 10、导入挂载 13、上报 7、备份 8、同步 4、UI 16。
+
+---
+
+## 19. 壳书 / 伪装进度（完整）
+
+微读的进度上报必须挂在「微读里真实存在的一本书」上，但用户实际读的是本地书，于是用一本书做壳：
+
+```text
+shellBook(context)：
+  1) 优先 prefs 里 pinned 的 KEY_SHELL_BOOK（如果它还在书架里）
+  2) 否则只在「本地导入书」里挑：bookId 以 CB_ 开头，或 chapterCount <= 0
+  3) 多本时取 chapterCount 最大，其次 readUpdateTime 最新
+  没有本地导入书 → 返回 null（此时不上报，日志“没有可用的壳书”）
+```
+
+伪装推进（每翻一页一次）：
+
+```text
+PAGES_PER_CHAPTER = 10
+advanceShell(bookId)：
+  若当前壳书不是这本 → 记 KEY_SHELL_BOOK=bookId，章=0，页=0，返回
+  否则 pages += 1；pages >= 10 → pages -= 10，chapter += 1
+```
+
+合成位置：
+
+```text
+shellPosition：
+  chapter = 已推章号，clamp 到 [0, toc.size-1]
+  pages   = 已推页数，clamp 到 [0, 9]
+  inChapter = pages / 10
+  progress  = ((chapter + inChapter) * 100 / toc.size) 取整，clamp 到 [1,100]
+  chapterUid = toc[chapter].uid
+```
+
+重置伪装（弹窗按钮「重置伪装」）：`resetShell(shellId)` 把章号、页数清零，壳书不变。
+
+上报时的目标选择（`WeReadReporter.resolveTarget`）：
+
+```text
+1) 先按书名/作者匹配书架里的书 → 正常映射真实进度
+2) 匹配不到 → 用壳书 + 合成位置（shell = true）
+3) 连壳书都没有 → 放弃本次上报
+```
+
+---
+
+## 20. 书架缓存 / 封面 / 位置映射（完整）
+
+### 20.1 缓存与 TTL
+
+| 缓存 | 键 | 有效期 | 上限 |
+|---|---|---|---|
+| 书架列表 | `books` + `time` | 24 小时（`SHELF_TTL_MS`），`force=true` 忽略 | 全量 |
+| 章节目录 | `toc_<bookId>` + `toc_time_<bookId>` | 7 天（`TOC_TTL_MS`） | 最多 40 本（`TOC_CACHE_LIMIT`），超出淘汰最旧 |
+| 书版本 | `version_<bookId>` | 无 TTL，版本变化时覆盖 | — |
+| 书格式 | `format_<bookId>` | 无 TTL | — |
+| 封面 | `cover_<bookId>` | 无 TTL | — |
+| 阅读位置 | `sync_position` | 无（`isPositionSync` 恒 true） | — |
+
+- 书架同步会把 `updateTime` / `readUpdateTime` 从**秒**转毫秒后入库。
+- 目录请求失败自动重试 3 次（间隔 1.5s、3s），全失败退回旧缓存；`lastTocError` 保存最后一次原因给弹窗显示。
+
+### 20.2 书名匹配（本地书 → 微读书）
+
+```text
+normalize：去空格、去标点、小写
+1) 精确同名集合：多本时优先作者匹配，否则取第一本
+2) 模糊集合：长度 ≥ 2 且互相包含
+   优先作者匹配；否则取标题长度差最小的
+3) 都失败 → null
+```
+
+### 20.3 本地章序 → 微读章序
+
+```text
+mapPosition(localIndex, localTotal, chapterOffset, chapterLength)：
+  index = localIndex * toc.size / localTotal   （clamp 到 [0, toc.size-1]）
+  inChapter = chapterLength > 0 ? chapterOffset / chapterLength : 0
+  progress  = ((index + inChapter) * 100 / toc.size) 取整，clamp 到 [1,100]
+  chapterUid = toc[index].uid
+```
+
+`Position(chapterUid, progress, chapterIndex)`；章内偏移上报时用 `chapterOffset`，总长用 `chapterLength`。
+
+### 20.4 封面
+
+`GET /book/info` → `cover` / `bookCover` / `image` 三选一；本地按 `cover_<bookId>` 缓存 URL，不重复请求。
+
+---
+
+## 21. 备份恢复（完整）
+
+### 21.1 找最新备份
+
+```text
+latest(forceSync)：
+  forceSync → /shelf/sync 强制刷新
+  从书架里筛 title 以「阅读E-ink_」开头的书
+  时间 = 书名去掉前缀后的数字（秒）
+  取时间最大的一本；书架拿不到 → 用本地 wereadBackup 列表兜底
+```
+
+### 21.2 读回正文
+
+```text
+1) 有缓存 files/wereadText/<bookId>.txt 且非空 → 直接读
+2) 否则 /book/chapterInfos 取目录（force）
+3) 6 路并发逐章 fetchChapter → toPlainText，按章序拼，换行连接
+4) 任何一章失败 → 抛「有 N/M 章读取失败，请重试一次微读恢复」
+5) 成功后写缓存
+```
+
+### 21.3 校验与还原
+
+| 情况 | 处理 |
+|---|---|
+| `ENCODING:base64`（新格式） | 校验 `BYTES` 长度与 `MD5` → base64 解码 → 直接得到 zip |
+| 旧明文格式 | 按 `=== FILE: <name> ===` … `=== END FILE ===` 切回文件 → `ZipUtils.zipFiles` 重建 zip；必须含 `bookshelf.json`，否则报“内容可能被截断” |
+| 恢复失败 | 删掉 `wereadText` 缓存，允许下次重新拉 |
+
+最终都交给 `Restore.restore(context, zip.toUri())` 覆盖本地库；临时目录 `wereadRestore` 与 `weread_restore.zip` 无论成败都删。
+
+### 21.4 移出书架
+
+`removeBooks(bookIds)` → `POST /shelf/delete`，body 三个数组（`bookIds` 有值，`albumIds`/`archiveIds` 空）。
+
+---
+
+## 22. 限速与并发（完整）
+
+| 位置 | 参数 | 说明 |
+|---|---|---|
+| `WeReadRate` | 18 令牌/秒，桶容量 18 | 令牌桶：按纳秒补令牌，不足则 `delay(至少 5ms)`；**只用于正文下载与 COS 上传**，时长上报不走 |
+| 正文下载 | 18 req/s | 每章请求前 `acquire()` |
+| 导入挂载 | 4 本书并发 | 每本内部章节串行 |
+| 备份恢复 | 6 章并发 | `Semaphore(6)` |
+| 上报聚合 | 60s 一次 | 退出 `flushPending` 立即发 |
+| 续期提前量 | 90 分钟 | 保活 25 分钟 |
+| 进 App 同步节流 | 30 秒（`APP_ENTER_THROTTLE_MS`） | 短时间反复切前后台不重复拉书架 |
+
+---
+
+## 23. 未使用 / 已废弃（避免移植时误接）
+
+| 项 | 状态 |
+|---|---|
+| `WeReadEpub.write` / `sanitize` / `escape` | **UNUSED**：把抓下的章节打包成 EPUB3（mimetype STORED、container.xml、content.opf、nav.xhtml、toc.ncx、c{i}.xhtml），当前代码里没有任何调用点，移植可跳过 |
+| 备份旧明文解析 `FILE_START` / `FILE_TAIL` / `END_MARK` | 仅为兼容历史备份，新备份一律 base64 |
+| `POST /cos/receive` | 恒 `-2427`，死接口 |
+| `GET /book/uploadProgress` | `-2007`，不支持 |
+| `KEY_SHELL_PAGES` / `KEY_SHELL_CHAPTER` | 仅伪装进度使用，不是真实阅读位置 |

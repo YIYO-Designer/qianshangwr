@@ -412,6 +412,8 @@ static bool add_stats(const char *owner, unsigned seconds) {
 #define WR_HTTP_LOGIN_READ_TIMEOUT_MS 25000
 #define WR_HTTP_CHECK_TIMEOUT_MS 25000
 static volatile bool s_login_http_slow;
+/* chapterdownload 的响应头 encryptKey（空 = 未加密包），只在本次下载有效。 */
+static char s_encrypt_key[1024];
 static bool s_check_http;
 
 static bool checking_session_http(void) {
@@ -535,6 +537,10 @@ static esp_err_t capture_cookie(esp_http_client_event_t *event) {
     wr_http_context_t *context = event->user_data;
     if (!context) return ESP_OK;
     if (event->event_id != HTTP_EVENT_ON_HEADER || !event->header_key || !event->header_value) return ESP_OK;
+    if (!strcasecmp(event->header_key, "encryptKey")) {
+        snprintf(s_encrypt_key, sizeof(s_encrypt_key), "%s", event->header_value);
+        return ESP_OK;
+    }
     if (!strcasecmp(event->header_key, "Content-Encoding"))
         context->gzip_encoded = !strcasecmp(event->header_value, "gzip");
     if (!strcasecmp(event->header_key,"Location")) {
@@ -1671,6 +1677,7 @@ bool wr_http_chapter_file(const char *url, const char *body, const char *referer
                           const char *path, size_t limit, size_t *length) {
     *length = 0;
     s_last_http_status = 0;
+    s_encrypt_key[0] = 0;
     /* 归档 §1.4：maxAttempts=3，只有网络异常（无 HTTP 应答）才退避重试。 */
     /* Archive §1.4: three attempts, backing off only when no HTTP response arrived. */
     for (unsigned attempt = 0; attempt < 3 && !wr_cancelled() &&
@@ -1731,6 +1738,8 @@ bool wr_http_reader_fields(const char *url, size_t limit, wr_http_chunk_fn chunk
     wr_http_budget(0, false);
     return received;
 }
+
+const char *wr_chapter_encrypt_key(void) { return s_encrypt_key; }
 
 char *wr_http_report(const char *body, const char *referer, bool *post_started) {
     return http_request("/book/read", body, referer, 16384, NULL, NULL, NULL, NULL, post_started);
