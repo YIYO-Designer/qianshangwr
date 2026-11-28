@@ -837,8 +837,8 @@ bool wr_app_report(const char *book, const wr_chapter_t *chapter, unsigned offse
     if (now < 1704067200ull) return false;
     const unsigned random = esp_random() % 1000;
     const char *zone = "Asia/Shanghai";
-    char random_text[8], stamp_text[24], payload[1024], signature[65], body[3600], chapter_uid[64];
-    char summary[801] = "", summary_json[1700];
+    char random_text[8], stamp_text[24], payload[1024], signature[65], body[3000], chapter_uid[64];
+    char summary[801] = "", summary_json[900];
     (void)wr_summary_get(book, chapter->id, summary, sizeof(summary));
     json_escape(summary_json, sizeof(summary_json), summary);
     snprintf(random_text, sizeof(random_text), "%u", random);
