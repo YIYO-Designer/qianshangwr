@@ -211,3 +211,55 @@ GET /book/chapterdownload?bookId=&bookType=epub|txt&bookVersion=
 5. **相对插图**：App 包内相对图未抽，绝对 URL 插图照旧直连 CDN。
 6. **连接与超时**：归档要求每个请求 `Connection: close`、25s；固件仍复用 keep-alive、超时按场景取值。功能上不影响签名。
 7. **续期单飞**：归档要求互斥、并发只允许一个线程打 `/login`；当前依赖 worker 串行，未加独立互斥。
+
+## 8. 第二轮查审：与归档逐条对照（2026-11-28）
+
+机器检查（脚本直接读归档与源码比对）：
+常量表 7 项逐字相等；`/login` body 15/15 键一致；`/book/read` body 30/30 键一致；
+`chapterdownload` 10/10 参数一致；`GenSignature` 46 组对照通过。
+
+### 8.1 完全一致（可判定为 1:1）
+
+| 归档条款 | 实现 |
+| --- | --- |
+| §1.1 常量（UA/appver/basever/baseapi/osver/channelId/PF/modernVersion/WX_APP_ID） | 逐字相等（脚本比对） |
+| §1.2 头名与值；POST 的 `Content-Type`、`Accept-Encoding: identity` | 一致；扫码三支只有 UA |
+| §2.1 GenSignature 六步（查表/盐/无符号排序/拼接/两轮旋转/hex） | 一致，第二轮按参考代码吃 32 字节摘要 |
+| §2.2 签名元素清单（`/book/read`、`/login` 续期） | 一致 |
+| §2.3 payload 顺序与小时三元组 | 一致 |
+| §2.4 登录首包 `sha256(ts毫秒+deviceId+random)` | 一致 |
+| §3.1–§3.4 扫码四步、body 15 字段、trackId 为 uuid | 一致（trackId 已改 uuid 形状；登录/续期送 `-`） |
+| §3.5 续期签名与 `-2041` | 一致 |
+| §4.1 `/shelf/sync?synckey=0&teenmode=0` | 一致（端点已修） |
+| §4.2 `POST /book/chapterInfos` body 与 `data[0].synckey` | 一致 |
+| §4.3 `/book/info`、§4.4 `/book/getprogress` | 一致 |
+| §5.1 `chapterdownload` 10 参数 | 一致 |
+| §5.3 `499`/`-2063` 换版本重发、`402`/`-2223` 试读 | 一致（章节与上报都接） |
+| §7.1 `/book/read` 30 字段、payload、秒级时间戳 | 一致 |
+| §7.2 `succ==1 || synckey>0` | 一致 |
+
+### 8.2 部分一致（语义对，字面/策略有差）
+
+| 条款 | 差异 | 影响 |
+| --- | --- | --- |
+| §1.2 每请求 `Connection: close`、25s | 仍用 keep-alive，超时按场景 | 传输层，不影响签名/参数 |
+| §1.3 提前 90 分钟、每 25 分钟保活 | 只在过期时续期，无定时保活 | 长挂机会话可能到期才发现 |
+| §1.3 续期单飞 | 已加互斥；第二个调用会再打一次 `/login` 而非复用结果 | 多一次请求，结果一致 |
+| §1.4 maxAttempts=3、350ms*attempt | JSON 查询已按此；扫码与二进制路径未套 | 弱网重试次数不同 |
+| §2.1 “第二轮输入 hex1 的 ASCII” | 按参考代码取 32 字节摘要 | 归档自相矛盾，以可执行代码为准 |
+| §3.2 二维码是 PNG | 实测 JPEG；不用图，改用解码出的 confirm URL 文本画码 | 不依赖图片解码器 |
+| §5.1 章节包 `encryptKey` | 无解密实现；解出非 HTML 只告警并失败 | 加密包会缓存失败，不冒充成功 |
+| §7.1 `summary` 前 200 字 | 送空串 | 归档提示可能被服务端丢弃，属真实缺口 |
+| §7.1 `chapterOffset` 按字符 | 本地 HTML 字节偏移 | 长章位置可能偏 |
+
+### 8.3 未接（固件没有对应功能，不是漏改）
+
+`/book/readinfo`、`POST /shelf/delete`、`/cos/getcredential`、`/cos/notify`、
+`/user/profile` 及钱包/会员卡/阅读数据/本周时长/昵称兜底（归档 §4.5、§4.6、§6、§8）。
+本固件的微读功能只有：登录、书架、目录、正文、进度、时长上报，以上六项全部走 App 通道。
+
+### 8.4 结论
+
+**核心阅读链路与归档 1:1**：常量、头、算法、签名元素、payload、路径、参数、body 字段、错误码自愈均对齐。
+**不是整份归档 1:1**：传输策略（keep-alive/超时/保活节奏）、`summary`、字符偏移、加密包、二维码图片形态与文档有差；
+另外 §4.5/§4.6/§6/§8 的接口本固件没有功能入口。上述差异都已在此列明，没有一处是“静默按旧网页通道跑”。

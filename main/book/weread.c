@@ -862,16 +862,18 @@ static char *http_request_reusable(wr_http_context_t *request, const char *url, 
     /* App 通道只用头鉴权：accessToken/vid 与指纹头，不再有 Cookie、Referer、Origin。
      * The App channel authenticates by headers only — no Cookie, Referer or Origin. */
     (void)referer; (void)carry_cookie;
-    esp_http_client_set_header(http, "Accept-Encoding", "identity");
-    /* 归档 §1.2：扫码三支只带 UA；/login 只带 accessToken/vid（"-"）+ UA；其余才带全套指纹。
-     * Archive §1.2: the three QR calls carry the UA only, /login carries token/vid ("-") + UA,
-     * everything else carries the full fingerprint set. */
-    if (service && !strncmp(url, "/wxticket", 9))
+    /* 归档 §1.2：扫码三支只带 UA（连 Accept-Encoding 也不带）；/login 只带
+     * accessToken/vid（"-"）+ UA；其余才带全套指纹。
+     * Archive §1.2: the QR calls carry the UA and nothing else, /login carries token/vid ("-")
+     * plus UA, everything else carries the full fingerprint set. */
+    if (service && !strncmp(url, "/wxticket", 9)) {
         esp_http_client_set_header(http, "User-Agent", WR_UA);
-    else if (service && !strncmp(url, "/login", 6))
-        wr_app_headers_min(http, body != NULL);
-    else if (service) wr_app_headers(http, body != NULL);
-    else esp_http_client_set_header(http, "User-Agent", WR_UA);
+    } else {
+        esp_http_client_set_header(http, "Accept-Encoding", "identity");
+        if (service && !strncmp(url, "/login", 6)) wr_app_headers_min(http, body != NULL);
+        else if (service) wr_app_headers(http, body != NULL);
+        else esp_http_client_set_header(http, "User-Agent", WR_UA);
+    }
     int body_size = body ? (int)strlen(body) : 0;
     if (body) esp_http_client_set_header(http, "Content-Type", "application/json; charset=UTF-8");
     /* body 为空时这一步只是清掉上一轮 POST 残留的 post_data/post_len；它内部会顺手删除
@@ -1222,13 +1224,14 @@ static char *http_request_stream(const char *url, const char *body, const char *
     /* 流式通路（章节包/插图）走同一套 App 头；插图域只补 UA。
      * The streaming path uses the same App headers; image hosts only need the UA. */
     (void)referer; (void)chunk;
-    esp_http_client_set_header(http, "Accept-Encoding", "identity");
-    if (service && !strncmp(url, "/wxticket", 9))
+    if (service && !strncmp(url, "/wxticket", 9)) {
         esp_http_client_set_header(http, "User-Agent", WR_UA);
-    else if (service && !strncmp(url, "/login", 6))
-        wr_app_headers_min(http, body != NULL);
-    else if (service) wr_app_headers(http, body != NULL);
-    else esp_http_client_set_header(http, "User-Agent", WR_UA);
+    } else {
+        esp_http_client_set_header(http, "Accept-Encoding", "identity");
+        if (service && !strncmp(url, "/login", 6)) wr_app_headers_min(http, body != NULL);
+        else if (service) wr_app_headers(http, body != NULL);
+        else esp_http_client_set_header(http, "User-Agent", WR_UA);
+    }
     if (body) {
         esp_http_client_set_method(http, HTTP_METHOD_POST);
         esp_http_client_set_header(http, "Content-Type", "application/json; charset=UTF-8");
@@ -1679,10 +1682,16 @@ static bool renew_session(void) {
 }
 
 static cJSON *wr_json_limit(const char *url, const char *body, size_t limit) {
-    for (unsigned attempt = 0; attempt < 2 && !wr_cancelled(); ++attempt) {
+    /* 归档 §1.4：maxAttempts=3，只有网络异常才重试，间隔 350ms*attempt。业务错误不重试。
+     * Archive §1.4: three attempts, network failures only, 350 ms * attempt between tries. */
+    for (unsigned attempt = 0; attempt < 3 && !wr_cancelled(); ++attempt) {
         char *data = wr_http(url, body, NULL, limit, NULL);
         if (!data) {
             if (attempt == 0 && s_expired && renew_session()) continue;
+            if (attempt + 1 < 3 && !wr_cancelled()) {
+                vTaskDelay(pdMS_TO_TICKS(350u * (attempt + 1)));
+                continue;
+            }
             return NULL;
         }
         if (wr_cancelled()) { free(data); return NULL; }

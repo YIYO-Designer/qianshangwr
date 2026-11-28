@@ -51,6 +51,10 @@ static bool s_app_loaded;
  * Login and renewal must send "-" for both headers; this flag blanks the stored session
  * for the duration of those two calls only. */
 static volatile bool s_blank_auth;
+/* 续期单飞：归档 §1.3 要求并发请求里只允许一个线程打 /login，其余等结果。
+ * Renewal is single-flight: the archive allows exactly one thread to call /login at a time. */
+static StaticSemaphore_t s_renew_lock_buf;
+static SemaphoreHandle_t s_renew_lock;
 static StaticSemaphore_t s_app_mutex_storage;
 static SemaphoreHandle_t s_app_mutex;
 
@@ -279,16 +283,18 @@ static bool app_guest_refresh(void) {
 }
 
 /* /login 的公共 body；code 是 wx_code 或 refreshToken。 */
-static void app_track_id(char out[33]) {
-    /* trackId 只是服务端当字符串看，但归档写的是 uuid：用 32 位 hex，每次新生成。
-     * trackId is only a string to the server, but the archive names a uuid: 32 hex, fresh each time. */
-    for (unsigned i = 0; i < 32; ++i) out[i] = "0123456789abcdef"[esp_random() & 15];
-    out[32] = 0;
+static void app_track_id(char out[37]) {
+    /* 归档写 trackId 是 uuid：按 8-4-4-4-12 形状生成，每次新值。
+     * The archive names a uuid for trackId: emit the 8-4-4-4-12 shape, fresh each call. */
+    char hex[33];
+    for (unsigned i = 0; i < 32; ++i) hex[i] = "0123456789abcdef"[esp_random() & 15];
+    hex[32] = 0;
+    snprintf(out, 37, "%.8s-%.4s-%.4s-%.4s-%.12s", hex, hex + 8, hex + 12, hex + 16, hex + 20);
 }
 
 static bool app_login_body(const char *code, const char *signature, const char *track,
                            unsigned random, unsigned long long timestamp, char *out, size_t cap) {
-    char fresh[33];
+    char fresh[37];
     if (!track || !track[0]) { app_track_id(fresh); track = fresh; }
     app_lock();
     snprintf(out, cap,
@@ -427,7 +433,17 @@ bool wr_app_login(char *qr, size_t cap) {
     return true;
 }
 
+static bool renew_locked(void);
+
 bool wr_app_renew(void) {
+    if (!s_renew_lock) s_renew_lock = xSemaphoreCreateMutexStatic(&s_renew_lock_buf);
+    if (s_renew_lock) (void)xSemaphoreTake(s_renew_lock, portMAX_DELAY);
+    const bool ok = renew_locked();
+    if (s_renew_lock) (void)xSemaphoreGive(s_renew_lock);
+    return ok;
+}
+
+static bool renew_locked(void) {
     app_load();
     if (!s_app.refresh[0]) return false;
     unsigned random = esp_random() % 1000;
@@ -787,30 +803,39 @@ bool wr_app_report(const char *book, const wr_chapter_t *chapter, unsigned offse
                  "{\"startOfHour\":%s,\"readingTime\":%u,\"timeZone\":\"%s\",\"ttsTime\":0}",
                  hour_start(now), seconds, zone);
     }
-    snprintf(body, sizeof(body),
-             "{\"appId\":\"%s\",\"autoTime\":0,\"bookId\":\"%s\",\"bookVersion\":%u,"
-             "\"chapterIdx\":%u,\"chapterOffset\":%u,\"chapterProgress\":0,"
-             "\"chapterUid\":%s%s%s,\"currentProgress\":1,\"deviceId\":\"%s\","
-             "\"hours\":[%s],\"installId\":\"%s\",\"isLecture\":0,\"isStoryFeed\":0,"
-             "\"lectureTextTime\":0,\"lectureTime\":0,\"novalTime\":0,\"progress\":%u,"
-             "\"random\":%u,\"readingTime\":%u,\"recordCreateTimeZone\":\"%s\",\"reviewId\":\"\","
-             "\"risk\":0,\"sourceModule\":\"unknown\",\"summary\":\"\",\"timestamp\":%llu,"
-             "\"ttsTime\":0,\"signature\":\"%s\",\"voiceType\":-1,\"wordCount\":0}",
-             s_app.device, book, version, chapter->index, offset,
-             numeric_uid ? "" : "\"", chapter_uid, numeric_uid ? "" : "\"", s_app.device,
-             hours, s_app.install, pct < 100 ? pct : 100, random, seconds, zone, now, signature);
-    char *data = post_started ? wr_http_report(body, NULL, post_started)
-                              : wr_http("/book/read", body, NULL, 16384, NULL);
-    if (!data) return false;
-    cJSON *root = cJSON_ParseWithOpts(data, NULL, true);
-    free(data);
-    if (!root) return false;
-    const cJSON *succ = obj(root, "succ");
-    unsigned long long synckey = 0;
-    const bool ok = (cJSON_IsTrue(succ) || (cJSON_IsNumber(succ) && succ->valueint == 1)) ||
-                    (num_of(obj(root, "synckey"), &synckey) && synckey > 0);
-    const int code = errcode_of(root);
-    cJSON_Delete(root);
-    if (!ok && expired_code(code)) (void)wr_app_renew();
-    return ok;
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        snprintf(body, sizeof(body),
+                 "{\"appId\":\"%s\",\"autoTime\":0,\"bookId\":\"%s\",\"bookVersion\":%u,"
+                 "\"chapterIdx\":%u,\"chapterOffset\":%u,\"chapterProgress\":0,"
+                 "\"chapterUid\":%s%s%s,\"currentProgress\":1,\"deviceId\":\"%s\","
+                 "\"hours\":[%s],\"installId\":\"%s\",\"isLecture\":0,\"isStoryFeed\":0,"
+                 "\"lectureTextTime\":0,\"lectureTime\":0,\"novalTime\":0,\"progress\":%u,"
+                 "\"random\":%u,\"readingTime\":%u,\"recordCreateTimeZone\":\"%s\",\"reviewId\":\"\","
+                 "\"risk\":0,\"sourceModule\":\"unknown\",\"summary\":\"\",\"timestamp\":%llu,"
+                 "\"ttsTime\":0,\"signature\":\"%s\",\"voiceType\":-1,\"wordCount\":0}",
+                 s_app.device, book, version, chapter->index, offset,
+                 numeric_uid ? "" : "\"", chapter_uid, numeric_uid ? "" : "\"", s_app.device,
+                 hours, s_app.install, pct < 100 ? pct : 100, random, seconds, zone, now, signature);
+        char *data = post_started ? wr_http_report(body, NULL, post_started)
+                                  : wr_http("/book/read", body, NULL, 16384, NULL);
+        if (!data) return false;
+        cJSON *root = cJSON_ParseWithOpts(data, NULL, true);
+        free(data);
+        if (!root) return false;
+        const cJSON *succ = obj(root, "succ");
+        unsigned long long synckey = 0;
+        const bool ok = (cJSON_IsTrue(succ) || (cJSON_IsNumber(succ) && succ->valueint == 1)) ||
+                        (num_of(obj(root, "synckey"), &synckey) && synckey > 0);
+        const int code = errcode_of(root);
+        cJSON_Delete(root);
+        /* 归档 §5.3：bookVersion 不符会以 -2063 拒收；刷新版本后重发一次。 */
+        /* The archive rejects a stale bookVersion with -2063; refetch once and resend. */
+        if (!ok && code == -2063 && attempt == 0) {
+            char ignored[16] = {0};
+            if (wr_app_book_info(book, &version, ignored, sizeof(ignored))) continue;
+        }
+        if (!ok && expired_code(code)) (void)wr_app_renew();
+        return ok;
+    }
+    return false;
 }
