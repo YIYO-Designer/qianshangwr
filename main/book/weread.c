@@ -1673,6 +1673,18 @@ bool wr_summary_get(const char *book, const char *chapter, char *out, size_t cap
     return hit;
 }
 
+static bool body_token_expired(const char *body) {
+    if (!body || body[0] != '{') return false;
+    const char *err = strstr(body, "\"errcode\"");
+    if (!err) return false;
+    static const char *const codes[] = {"-2001", "-2012", "-2013"};
+    for (size_t i = 0; i < sizeof(codes) / sizeof(*codes); ++i)
+        if (strstr(err, codes[i])) return true;
+    return false;
+}
+
+static bool renew_session(void);
+
 bool wr_http_chapter_file(const char *url, const char *body, const char *referer,
                           const char *path, size_t limit, size_t *length) {
     *length = 0;
@@ -1696,6 +1708,12 @@ bool wr_http_chapter_file(const char *url, const char *body, const char *referer
         }
         if (output.length) {
             *length = output.length;
+            if (attempt == 0 && (s_expired || s_last_http_status == 401 || s_last_http_status == 403) &&
+                renew_session()) {
+                *length = 0;
+                unlink(path);
+                continue;
+            }
             break;
         }
         if (s_expired || s_last_http_status == 401 || s_last_http_status == 403) break;
@@ -1707,6 +1725,8 @@ bool wr_http_chapter_file(const char *url, const char *body, const char *referer
     return *length != 0;
 }
 
+static bool renew_session(void);
+
 char *wr_http(const char *url, const char *body, const char *referer, size_t limit, size_t *length) {
     const bool service = url && url[0] == '/';
     /* 归档 §1.3：过期标记在身且距上次续期 90 分钟以上，先续期再发。登录/票据自身除外。 */
@@ -1714,10 +1734,30 @@ char *wr_http(const char *url, const char *body, const char *referer, size_t lim
     if (service && strncmp(url, "/login", 6) && strncmp(url, "/wxticket", 9) &&
         !wr_app_preflight(s_expired)) return NULL;
     char *data = NULL;
+    bool renewed = false;
     for (unsigned attempt = 0; attempt < 3 && !wr_cancelled(); ++attempt) {
         s_last_http_status = 0;
         data = http_request(url, body, referer, limit, length, NULL, NULL, NULL, NULL);
-        if (data) break;
+        if (data) {
+            /* 归档 §1.3：200 但 body.errcode 属于过期码时，同样续期并重发一次。 */
+            if (!renewed && service && strncmp(url, "/login", 6) && strncmp(url, "/wxticket", 9) &&
+                body_token_expired(data) && renew_session()) {
+                free(data);
+                data = NULL;
+                if (length) *length = 0;
+                renewed = true;
+                continue;
+            }
+            break;
+        }
+        /* 归档 §1.3：401/403 或过期标记 → 立即续期一次后重发。 */
+        /* Archive §1.3: a 401/403 or the expired flag renews the session once, then resends. */
+        if (!renewed && service && strncmp(url, "/login", 6) && strncmp(url, "/wxticket", 9) &&
+            (s_expired || s_last_http_status == 401 || s_last_http_status == 403) &&
+            renew_session()) {
+            renewed = true;
+            continue;
+        }
         if (wr_cancelled() || s_expired) break;
         if (s_last_http_status != 0) break;   /* 有 HTTP 应答，是业务错误，不重试 */
         if (attempt < 2) vTaskDelay(pdMS_TO_TICKS(350u * (attempt + 1)));

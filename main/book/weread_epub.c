@@ -689,25 +689,30 @@ static bool gif_source(const char *src, size_t size) {
 static bool render_plain(textbuf_t *out, const char *data) {
     const char *line = data;
     unsigned offset = 0;
+    /* 归档 §6.7：先去掉 UTF-8 BOM。 */
+    if (!memcmp(line, "\xEF\xBB\xBF", 3)) { line += 3; offset += 3; }
     while (*line && !wr_cancelled()) {
         size_t length = strcspn(line, "\r\n");
-        if (!tb_puts(out, "<p>") || !marker(out, offset)) return false;
-        for (size_t i = 0; i < length; ++i) {
-            unsigned c = (uint8_t)line[i];
-            bool escape = c < 128 && strchr("&<>\"'", c);
-            if (escape && !marker(out, offset)) return false;
-            char text[2] = {line[i], 0};
-            if (escape) {
-                const char *entity = c == '&' ? "&amp;" : c == '<' ? "&lt;" : c == '>' ? "&gt;"
-                    : c == '"' ? "&quot;" : "&apos;";
-                if (!tb_puts(out, entity)) return false;
-            } else if (!tb_put(out, text, 1)) return false;
-            if ((c & 0xc0) != 0x80) offset += c >= 0xf0 ? 2 : 1;
-            if (escape && !marker(out, offset)) return false;
+        while (length && (line[0] == ' ' || line[0] == '\t')) { ++line; --length; ++offset; }
+        while (length && (line[length - 1] == ' ' || line[length - 1] == '\t')) --length;
+        if (length) {
+            if (!tb_puts(out, "<p>") || !marker(out, offset)) return false;
+            for (size_t i = 0; i < length; ++i) {
+                unsigned c = (uint8_t)line[i];
+                bool escape = c < 128 && strchr("&<>", c);
+                if (escape && !marker(out, offset)) return false;
+                char text[2] = {line[i], 0};
+                if (escape) {
+                    const char *entity = c == '&' ? "&amp;" : c == '<' ? "&lt;" : "&gt;";
+                    if (!tb_puts(out, entity)) return false;
+                } else if (!tb_put(out, text, 1)) return false;
+                if ((c & 0xc0) != 0x80) offset += c >= 0xf0 ? 2 : 1;
+                if (escape && !marker(out, offset)) return false;
+            }
+            if (!tb_puts(out, "</p>")) return false;
         }
         line += length;
         while (*line == '\r' || *line == '\n') { ++line; ++offset; }
-        if (!tb_puts(out, "</p>")) return false;
     }
     return true;
 }
@@ -1562,7 +1567,7 @@ static const cJSON *chapter_array(const cJSON *root, const char *book_id, unsign
             if (chapters) return chapters;
         }
     } else if (cJSON_IsObject(root)) {
-        static const char *const keys[] = {"chapterInfos", "updated", "data"};
+        static const char *const keys[] = {"chapterInfos", "chapters", "updated", "data"};
         for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); ++i) {
             const cJSON *chapters = chapter_array(cJSON_GetObjectItemCaseSensitive(root, keys[i]), book_id, depth + 1);
             if (chapters) return chapters;

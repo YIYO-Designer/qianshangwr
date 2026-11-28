@@ -251,8 +251,148 @@ static cJSON *json_find_uid(cJSON *node, const char *uid) {
     return NULL;
 }
 
-static const pack_entry_t *zip_find_name(pack_zip_t *z, const char *name) {
-    for (unsigned i = 0; i < z->count; ++i)
+/* 归档 §6.4：tar 只读 512 字节头，最多 512 个头；v7/ustar 校验，ustar 拼接 prefix。 */
+/* Archive §6.4: 512-byte headers, at most 512 of them, v7/ustar validation, ustar prefix. */
+typedef struct {
+    char name[256];
+    unsigned long long size;
+    char type;
+} tar_head_t;
+
+static bool tar_head(const uint8_t *h, size_t block, tar_head_t *out) {
+    if (block < 512) return false;
+    char raw[101];
+    memcpy(raw, h, 100);
+    raw[100] = 0;
+    size_t n = strlen(raw);
+    while (n && (raw[n - 1] == ' ' || raw[n - 1] == '\0')) raw[--n] = 0;
+    const bool ustar = !memcmp(h + 257, "ustar", 5);
+    char name[256];
+    if (ustar) {
+        char prefix[156];
+        memcpy(prefix, h + 345, 155);
+        prefix[155] = 0;
+        size_t pn = strlen(prefix);
+        while (pn && (prefix[pn - 1] == ' ' || prefix[pn - 1] == '\0')) prefix[--pn] = 0;
+        snprintf(name, sizeof(name), "%s%s%s", pn ? prefix : "", pn ? "/" : "", raw);
+    } else {
+        snprintf(name, sizeof(name), "%s", raw);
+    }
+    if (!name[0]) return false;
+    /* 归档 §6.4：fullName 去前导 "./"。 */
+    while (name[0] == '.' && name[1] == '/') memmove(name, name + 2, strlen(name + 2) + 1);
+    char mode[9];
+    memcpy(mode, h + 100, 8);
+    mode[8] = 0;
+    unsigned digits = 0;
+    for (unsigned i = 0; i < 7 && mode[i]; ++i) {
+        if (mode[i] < '0' || mode[i] > '7') break;
+        ++digits;
+    }
+    if (digits < 3) return false;            /* v7/ustar 的 mode 必须是八进制 */
+    unsigned long long size = 0;
+    unsigned size_digits = 0;
+    for (unsigned i = 124; i < 136 && h[i] >= '0' && h[i] <= '7'; ++i) {
+        size = size * 8 + (unsigned)(h[i] - '0');
+        ++size_digits;
+    }
+    if (size_digits < 1 || size > PACK_OUT_MAX) return false;
+    snprintf(out->name, sizeof(out->name), "%s", name);
+    out->size = size;
+    out->type = (char)h[156];
+    return true;
+}
+
+static bool tar_body_name(const char *name, const char *book, const char *uid) {
+    const size_t n = strlen(name);
+    static const char *const exts[] = {".html", ".xhtml", ".htm", ".txt", ".md"};
+    for (size_t i = 0; i < sizeof(exts) / sizeof(*exts); ++i) {
+        const size_t e = strlen(exts[i]);
+        if (n > e && !strcasecmp(name + n - e, exts[i])) return true;
+    }
+    if (!book || !uid || !*book || !*uid) return false;
+    const char *base = strrchr(name, '/');
+    base = base ? base + 1 : name;
+    if (strncmp(base, book, strlen(book)) || base[strlen(book)] != '_') return false;
+    const char *rest = base + strlen(book) + 1;
+    const size_t ulen = strcspn(rest, "_.");
+    return ulen == strlen(uid) && !strncmp(rest, uid, ulen);
+}
+
+static int tar_score(const char *name, const char *book, const char *uid) {
+    if (!name) return -1;
+    const char *base = strrchr(name, '/');
+    base = base ? base + 1 : name;
+    const char *dot = strrchr(base, '.');
+    const size_t stem = dot ? (size_t)(dot - base) : strlen(base);
+    if (!strcmp(book, base) || (stem == strlen(uid) && !strncmp(base, uid, stem))) return 4;
+    if (strstr(base, uid)) return 3;
+    return 0;
+}
+
+char *wr_pack_tar_chapter(const char *path, const char *book, const char *chapter,
+                          bool *plain, size_t *length) {
+    *length = 0;
+    if (plain) *plain = false;
+    FILE *file = fopen(path, "rb");
+    if (!file) return NULL;
+    uint8_t header[512];
+    unsigned heads = 0, bodies = 0;
+    long single_offset = -1;
+    unsigned long long single_size = 0;
+    bool single_plain = false;
+    char *data = NULL;
+    while (heads < 512 && fread(header, 1, sizeof(header), file) == sizeof(header)) {
+        if (!memcmp(header, "\0\0\0\0\0\0\0\0", 8)) break;
+        tar_head_t meta;
+        if (!tar_head(header, sizeof(header), &meta)) break;
+        ++heads;
+        const bool body = (meta.type == '0' || meta.type == 0) && meta.size > 0;
+        const long body_offset = ftell(file);
+        if (body && tar_body_name(meta.name, book, chapter)) {
+            ++bodies;
+            if (bodies == 1) {
+                single_offset = body_offset;
+                single_size = meta.size;
+                single_plain = strlen(meta.name) >= 4 &&
+                    !strcasecmp(meta.name + strlen(meta.name) - 4, ".txt");
+            }
+            if (tar_score(meta.name, book, chapter) >= 3) {
+                char *buffer = heap_caps_malloc((size_t)meta.size + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                if (buffer && fread(buffer, 1, (size_t)meta.size, file) == (size_t)meta.size) {
+                    buffer[meta.size] = 0;
+                    data = buffer;
+                    *length = (size_t)meta.size;
+                    if (plain) *plain = strlen(meta.name) >= 4 &&
+                        !strcasecmp(meta.name + strlen(meta.name) - 4, ".txt");
+                } else {
+                    free(buffer);
+                }
+                break;
+            }
+        }
+        if (fseek(file, (long)(meta.size + ((512 - meta.size % 512) % 512)), SEEK_CUR) != 0) break;
+    }
+    if (!data && bodies == 1 && single_offset >= 0) {
+        if (fseek(file, single_offset, SEEK_SET) == 0) {
+            char *buffer = heap_caps_malloc((size_t)single_size + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (buffer && fread(buffer, 1, (size_t)single_size, file) == (size_t)single_size) {
+                buffer[single_size] = 0;
+                data = buffer;
+                *length = (size_t)single_size;
+                if (plain) *plain = single_plain;
+            } else {
+                free(buffer);
+            }
+        }
+    }
+    fclose(file);
+    if (!data) wr_error_set("缓存失败：章节包内没有可识别的正文条目");
+    return data;
+}
+
+
+static const pack_entry_t *zip_find_name(pack_zip_t *z, const char *name) {    for (unsigned i = 0; i < z->count; ++i)
         if (z->entries[i].name && !strcmp(z->entries[i].name, name)) return &z->entries[i];
     return NULL;
 }
@@ -297,9 +437,19 @@ char *wr_pack_encrypted_chapter(const char *path, const char *book, const char *
     char *out = NULL;
     size_t used = 0, cap = 0;
     bool ok = false;
+    bool paid = false;
     if (info && info_len) {
+        /* 归档 §6.6：info.txt 可能带 UTF-8 BOM，先剥掉再交给 cJSON。 */
+        if (info_len >= 3 && info[0] == '\xEF' && info[1] == '\xBB' && info[2] == '\xBF') {
+            memmove(info, info + 3, info_len - 3);
+            info_len -= 3;
+        }
         cJSON *root = cJSON_ParseWithOpts(info, NULL, true);
         cJSON *hit = root ? json_find_uid(root, chapter) : NULL;
+        if (hit) {
+            const cJSON *paid_field = cJSON_GetObjectItemCaseSensitive(hit, "paid");
+            paid = cJSON_IsTrue(paid_field) || (cJSON_IsNumber(paid_field) && paid_field->valueint == 1);
+        }
         const cJSON *files = hit ? cJSON_GetObjectItemCaseSensitive(hit, "files") : NULL;
         if (cJSON_IsArray(files)) {
             ok = true;
@@ -354,7 +504,11 @@ char *wr_pack_encrypted_chapter(const char *path, const char *book, const char *
         }
     }
     zip_close(&zip);
-    if (!out || used <= 8) { free(out); wr_error_set("缓存失败：章节包内没有可识别的正文条目"); return NULL; }
+    if (!out || used <= 8) {
+        free(out);
+        wr_error_set(paid ? "付费章节，仅可试读" : "缓存失败：章节包内没有可识别的正文条目");
+        return NULL;
+    }
     *length = used;
     return out;
 }

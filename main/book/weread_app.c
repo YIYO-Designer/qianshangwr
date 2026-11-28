@@ -20,6 +20,7 @@
 #include "nvs.h"
 
 #include <errno.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +29,8 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+
+#include <zlib.h>
 
 #include "zip_reader.h"
 
@@ -654,6 +657,35 @@ static char *read_text_file(const char *path, size_t *length) {
     return data;
 }
 
+/* 归档 §6.1：200 的正文可能是 gzip。先还原成原始包再判定 tar/zip/HTML。 */
+/* Archive §6.1: a 200 chapter body may itself be gzip; unwrap it before sniffing tar/zip/HTML. */
+static bool gunzip_package(const char *path) {
+    gzFile in = gzopen(path, "rb");
+    if (!in) return false;
+    char temp[WR_PATH];
+    if (snprintf(temp, sizeof(temp), "%s.gunzip", path) >= (int)sizeof(temp)) { gzclose(in); return false; }
+    FILE *out = fopen(temp, "wb");
+    if (!out) { gzclose(in); return false; }
+    bool ok = true;
+    unsigned char *buffer = heap_caps_malloc(8192, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!buffer) { ok = false; }
+    size_t total = 0;
+    while (ok) {
+        const int n = buffer ? gzread(in, buffer, 8192) : -1;
+        if (n < 0) { ok = false; break; }
+        if (n == 0) break;
+        if (fwrite(buffer, 1, (size_t)n, out) != (size_t)n) { ok = false; break; }
+        total += (size_t)n;
+        if (total > APP_PKG_MAX) { ok = false; break; }
+    }
+    free(buffer);
+    if (fclose(out)) ok = false;
+    gzclose(in);
+    if (!ok || !total) { unlink(temp); return false; }
+    if (remove(path) != 0 || rename(temp, path) != 0) { unlink(temp); return false; }
+    return true;
+}
+
 static char *extract_zip(const char *path, const char *uid, bool *plain, size_t *length) {
     zip_reader_t *zip = NULL;
     if (zip_open(path, &zip) != ESP_OK || !zip) return NULL;
@@ -693,69 +725,20 @@ static char *extract_zip(const char *path, const char *uid, bool *plain, size_t 
     return data;
 }
 
-static char *extract_tar(const char *path, const char *uid, bool *plain, size_t *length) {
-    FILE *file = fopen(path, "rb");
-    if (!file) return NULL;
-    unsigned char header[512];
-    char *data = NULL;
-    unsigned bodies = 0, matched_bodies = 0;
-    *length = 0;
-    while (fread(header, 1, sizeof(header), file) == sizeof(header)) {
-        if (!memcmp(header, "\0\0\0\0\0\0\0\0", 8) || !memcmp(header, "././././", 8)) break;
-        char name[101];
-        memcpy(name, header, 100);
-        name[100] = 0;
-        unsigned long long size = 0;
-        for (unsigned i = 124; i < 136 && header[i] >= '0' && header[i] <= '7'; ++i)
-            size = size * 8 + (unsigned)(header[i] - '0');
-        const bool body = body_name(name);
-        if (body) ++bodies;
-        if (size > APP_PKG_MAX) break;
-        if (body && entry_matches(name, uid)) {
-            if (++matched_bodies > 1) break;
-            char *buffer = heap_caps_malloc(size + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-            if (buffer) {
-                if (fread(buffer, 1, size, file) == size) {
-                    buffer[size] = 0;
-                    data = buffer;
-                    *length = size;
-                    *plain = !strcasecmp(name + strlen(name) - 4, ".txt");
-                } else free(buffer);
-            }
-        } else {
-            fseek(file, (long)(size + ((512 - size % 512) % 512)), SEEK_CUR);
+/* 归档 §6.7：TXT 正文若已经是 HTML（含 <p/<div/<body），按原样渲染，不再逐行转义。 */
+/* Archive §6.7: a TXT body that already contains <p/<div/<body is rendered as HTML. */
+static bool contains_html_block(const char *text) {
+    static const char *const tags[] = {"<p", "<div", "<body"};
+    if (!text) return false;
+    for (size_t t = 0; t < sizeof(tags) / sizeof(*tags); ++t) {
+        const char *tag = tags[t];
+        for (const char *p = text; (p = strchr(p, '<')); ++p) {
+            size_t i = 0;
+            while (tag[i] && p[i] && tolower((unsigned char)p[i]) == tag[i]) ++i;
+            if (!tag[i]) return true;
         }
     }
-    fclose(file);
-    if (!data && bodies == 1) {
-        /* 单正文条目：再扫一遍，直接取那一条。One body only: take it. */
-        file = fopen(path, "rb");
-        if (!file) return NULL;
-        fseek(file, 0, SEEK_SET);
-        while (fread(header, 1, sizeof(header), file) == sizeof(header)) {
-            if (!memcmp(header, "\0\0\0\0\0\0\0\0", 8)) break;
-            char name[101];
-            memcpy(name, header, 100);
-            name[100] = 0;
-            unsigned long long size = 0;
-            for (unsigned i = 124; i < 136 && header[i] >= '0' && header[i] <= '7'; ++i)
-                size = size * 8 + (unsigned)(header[i] - '0');
-            if (body_name(name)) {
-                char *buffer = heap_caps_malloc(size + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-                if (buffer && fread(buffer, 1, size, file) == size) {
-                    buffer[size] = 0;
-                    data = buffer;
-                    *length = size;
-                    *plain = !strcasecmp(name + strlen(name) - 4, ".txt");
-                } else free(buffer);
-                break;
-            }
-            fseek(file, (long)(size + ((512 - size % 512) % 512)), SEEK_CUR);
-        }
-        fclose(file);
-    }
-    if (!data) wr_error_set("缓存失败：章节包内没有可识别的正文条目");
-    return data;
+    return false;
 }
 
 /*
@@ -798,6 +781,18 @@ char *wr_app_chapter(const char *book, const char *chapter_id, const char *works
         unsigned char magic[16] = {0};
         size_t sample = probe ? fread(magic, 1, sizeof(magic), probe) : 0;
         if (probe) fclose(probe);
+        /* 归档 §6.1：先解 gzip，再按真实包的字节判定。 */
+        if (sample >= 2 && magic[0] == 0x1f && magic[1] == 0x8b) {
+            if (!gunzip_package(package)) {
+                unlink(package);
+                wr_error_set("缓存失败：章节 gzip 解压失败");
+                return NULL;
+            }
+            probe = fopen(package, "rb");
+            memset(magic, 0, sizeof(magic));
+            sample = probe ? fread(magic, 1, sizeof(magic), probe) : 0;
+            if (probe) fclose(probe);
+        }
         const bool json = sample && magic[0] == '{';
         if (json) {
             /* 错误体（版本不符/付费）不是章节包：读出错误码，别交给 zip/tar 解析。 */
@@ -812,8 +807,21 @@ char *wr_app_chapter(const char *book, const char *chapter_id, const char *works
             const bool stale = strstr(error_text, "-2063") || strstr(error_text, "499");
             if (paid) { wr_error_set("付费章节，仅可试读"); return NULL; }
             if (stale && attempt == 0) {
-                char ignored[16] = {0};
-                if (wr_app_book_info(book, &version, ignored, sizeof(ignored))) {
+                /* 归档 §5：先读 body 里的 info.bookVersion，缺失再走 /book/info。 */
+                uint32_t fresh = 0;
+                cJSON *root = cJSON_ParseWithOpts(error_text, NULL, true);
+                const cJSON *info = root ? obj(root, "info") : NULL;
+                if (!info) info = root;
+                unsigned long long value = 0;
+                if (info && num_of(obj((cJSON *)info, "bookVersion"), &value) && value)
+                    fresh = (uint32_t)value;
+                if (root) cJSON_Delete(root);
+                if (!fresh) {
+                    char ignored[16] = {0};
+                    (void)wr_app_book_info(book, &fresh, ignored, sizeof(ignored));
+                }
+                if (fresh) {
+                    version = fresh;
                     ESP_LOGW(APP_TAG, "chapterdownload version stale, retry with %u", version);
                     continue;
                 }
@@ -825,19 +833,20 @@ char *wr_app_chapter(const char *book, const char *chapter_id, const char *works
         *plain = !strcasecmp(type, "txt");
         const char *encrypt_key = wr_chapter_encrypt_key();
         if (sample >= 4 && !memcmp(magic, "PK\003\004", 4) && encrypt_key[0]) {
-            /* 归档 §11：encryptKey 非空 = ZipCrypto 包，先 AES 解出口令再解包。 */
+            /* 归档 §6.5：encryptKey 非空 = ZipCrypto 包，先 AES 解出口令再解包。 */
             content = wr_pack_encrypted_chapter(package, book, chapter_id, s_app.vid, encrypt_key,
                                                 plain, length);
         } else if (sample >= 4 && !memcmp(magic, "PK\003\004", 4)) {
             content = extract_zip(package, chapter_id, plain, length);
-        } else if (sample >= 1 && (magic[0] == '<' ||
-                   (sample >= 3 && magic[0] == 0xEF && magic[1] == 0xBB && magic[2] == 0xBF))) {
-            /* 归档 §11.3 第 3 种：服务端直接回 HTML。 */
-            content = read_text_file(package, length);
         } else {
-            content = extract_tar(package, chapter_id, plain, length);
+            /* 归档 §6.3：先按 tar 读，再按 HTML，最后按 zip（zip 已在上面按魔数分支）。 */
+            content = wr_pack_tar_chapter(package, book, chapter_id, plain, length);
+            if (!content && sample >= 1 && (magic[0] == '<' ||
+                (sample >= 3 && magic[0] == 0xEF && magic[1] == 0xBB && magic[2] == 0xBF)))
+                content = read_text_file(package, length);
         }
         unlink(package);
+        if (content && *plain && contains_html_block(content)) *plain = false;
         if (content && *length < 4) { free(content); content = NULL; wr_error_set("缓存失败：本章正文为空"); }
         if (content && !*plain && content[0] != '<' && content[0] != '\xef') {
             /* 若拿到的是密文，这里就是第一个能看见的地方：不要静默当正文渲染。 */

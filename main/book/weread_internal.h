@@ -40,6 +40,8 @@ const char *wr_chapter_encrypt_key(void);
 char *wr_pack_encrypted_chapter(const char *path, const char *book, const char *chapter,
                                 const char *vid, const char *encrypt_key, bool *plain,
                                 size_t *length);
+char *wr_pack_tar_chapter(const char *path, const char *book, const char *chapter,
+                          bool *plain, size_t *length);
 bool wr_app_account(char *vid, size_t vcap, char *token, size_t tcap, char *name, size_t ncap);
 bool wr_app_meta_set(const char *book, uint32_t version, const char *format);
 bool wr_app_meta_get(const char *book, uint32_t *version, char *format, size_t cap);
